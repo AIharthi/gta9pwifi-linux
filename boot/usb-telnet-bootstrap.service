@@ -1,0 +1,13 @@
+[Unit]
+Description=Bootstrap telnet login over USB until OpenSSH is installed
+After=usb-gadget.service systemd-networkd.service
+Wants=usb-gadget.service systemd-networkd.service
+ConditionPathExists=!/usr/sbin/sshd
+
+[Service]
+ExecStart=/usr/local/bin/busybox telnetd -F -b 172.16.42.1 -l /bin/login
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

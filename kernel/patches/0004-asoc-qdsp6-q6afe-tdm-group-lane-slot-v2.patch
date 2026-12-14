@@ -1,0 +1,226 @@
+--- a/sound/soc/qcom/qdsp6/q6afe.h
++++ b/sound/soc/qcom/qdsp6/q6afe.h
+@@ -190,6 +190,9 @@
+ 	u16	sync_mode;
+ 	u16	sync_src;
+ 	u16	nslots_per_frame;
++	u16	data_out_enable;
++	u16	invert_sync;
++	u16	data_delay;
+ 	u16	slot_width;
+ 	u16	slot_mask;
+ 	u32	data_align_type;
+--- a/sound/soc/qcom/qdsp6/q6afe-dai.c
++++ b/sound/soc/qcom/qdsp6/q6afe-dai.c
+@@ -278,6 +278,9 @@
+ 	tdm->data_align_type = dai_data->priv[dai->id].data_align;
+ 	tdm->sync_src = dai_data->priv[dai->id].sync_src;
+ 	tdm->sync_mode = dai_data->priv[dai->id].sync_mode;
++	tdm->data_out_enable = dai_data->priv[dai->id].data_out_enable;
++	tdm->invert_sync = dai_data->priv[dai->id].invert_sync;
++	tdm->data_delay = dai_data->priv[dai->id].data_delay;
+ 
+ 	return 0;
+ }
+--- a/sound/soc/qcom/qdsp6/q6afe.c
++++ b/sound/soc/qcom/qdsp6/q6afe.c
+@@ -33,6 +33,12 @@
+ #define AFE_PARAM_ID_HDMI_CONFIG	0x00010210
+ #define AFE_MODULE_AUDIO_DEV_INTERFACE	0x0001020C
+ #define AFE_MODULE_TDM			0x0001028A
++#define AFE_MODULE_GROUP_DEVICE		0x00010254
++#define AFE_PARAM_ID_GROUP_DEVICE_ENABLE	0x00010256
++#define AFE_PARAM_ID_GROUP_DEVICE_TDM_CONFIG	0x0001029E
++#define AFE_PARAM_ID_GROUP_DEVICE_TDM_LANE_CFG	0x000102C1
++#define AFE_GROUP_DEVICE_ID_SECONDARY_TDM_RX	0x9110
++#define AFE_GROUP_DEVICE_NUM_PORTS		8
+ 
+ #define AFE_PARAM_ID_CDC_SLIMBUS_SLAVE_CFG 0x00010235
+ #define AFE_PARAM_ID_USB_AUDIO_DEV_PARAMS    0x000102A5
+@@ -380,6 +386,9 @@
+ #define Q6AFE_LPASS_CLK_ROOT_DEFAULT 0
+ #define AFE_API_VERSION_TDM_CONFIG              1
+ #define AFE_API_VERSION_SLOT_MAPPING_CONFIG	1
++#define AFE_API_VERSION_SLOT_MAPPING_CONFIG_V2	2
++#define AFE_API_VERSION_GROUP_DEVICE_TDM_CONFIG	1
++#define AFE_PORT_MAX_AUDIO_CHAN_CNT_V2		32
+ #define AFE_API_VERSION_CODEC_DMA_CONFIG	1
+ 
+ #define TIMEOUT_MS 3000
+@@ -647,6 +656,41 @@
+ 	u16	ch_mapping[AFE_PORT_MAX_AUDIO_CHAN_CNT];
+ } __packed;
+ 
++struct afe_param_id_slot_mapping_cfg_v2 {
++	u32	minor_version;
++	u16	num_channels;
++	u16	bitwidth;
++	u32	data_align_type;
++	u16	ch_mapping[AFE_PORT_MAX_AUDIO_CHAN_CNT_V2];
++} __packed;
++static_assert(sizeof(struct afe_param_id_slot_mapping_cfg_v2) == 0x4c);
++
++struct afe_param_id_group_device_tdm_cfg {
++	u32	minor_version;
++	u16	group_id;
++	u16	reserved;
++	u16	port_id[AFE_GROUP_DEVICE_NUM_PORTS];
++	u32	num_channels;
++	u32	sample_rate;
++	u32	bit_width;
++	u16	nslots_per_frame;
++	u16	slot_width;
++	u32	slot_mask;
++} __packed;
++static_assert(sizeof(struct afe_param_id_group_device_tdm_cfg) == 0x2c);
++
++struct afe_param_id_group_device_tdm_lane_cfg {
++	u16	group_id;
++	u16	lane_mask;
++} __packed;
++static_assert(sizeof(struct afe_param_id_group_device_tdm_lane_cfg) == 4);
++
++struct afe_param_id_group_device_enable {
++	u16	group_id;
++	u16	enable;
++} __packed;
++static_assert(sizeof(struct afe_param_id_group_device_enable) == 4);
++
+ struct q6afe_port {
+ 	wait_queue_head_t wait;
+ 	union afe_port_config port_cfg;
+@@ -1359,6 +1403,17 @@
+ 	if (ret)
+ 		dev_err(afe->dev, "AFE close failed %d\n", ret);
+ 
++	if (port_id == AFE_PORT_ID_SECONDARY_TDM_RX) {
++		struct afe_param_id_group_device_enable gen = {
++			.group_id = AFE_GROUP_DEVICE_ID_SECONDARY_TDM_RX,
++			.enable = 0,
++		};
++
++		q6afe_port_set_param(port, &gen,
++				     AFE_PARAM_ID_GROUP_DEVICE_ENABLE,
++				     AFE_MODULE_GROUP_DEVICE, sizeof(gen));
++	}
++
+ 	return ret;
+ }
+ EXPORT_SYMBOL_GPL(q6afe_port_stop);
+@@ -1408,9 +1463,13 @@
+ 	pcfg->tdm_cfg.sync_mode = cfg->sync_mode;
+ 	pcfg->tdm_cfg.sync_src = cfg->sync_src;
+ 	pcfg->tdm_cfg.nslots_per_frame = cfg->nslots_per_frame;
++	pcfg->tdm_cfg.ctrl_data_out_enable = cfg->data_out_enable;
++	pcfg->tdm_cfg.ctrl_invert_sync_pulse = cfg->invert_sync;
++	pcfg->tdm_cfg.ctrl_sync_data_delay = cfg->data_delay;
+ 
+ 	pcfg->tdm_cfg.slot_width = cfg->slot_width;
+ 	pcfg->tdm_cfg.slot_mask = cfg->slot_mask;
++	kfree(port->scfg);
+ 	port->scfg = kzalloc_obj(*port->scfg);
+ 	if (!port->scfg)
+ 		return;
+@@ -1719,6 +1778,70 @@
+ 	struct apr_pkt *pkt;
+ 	int pkt_size;
+ 
++	if (port_id == AFE_PORT_ID_SECONDARY_TDM_RX) {
++		struct afe_param_id_group_device_tdm_cfg gcfg = {
++			.minor_version = AFE_API_VERSION_GROUP_DEVICE_TDM_CONFIG,
++			.group_id = AFE_GROUP_DEVICE_ID_SECONDARY_TDM_RX,
++			.reserved = 0,
++			.num_channels = port->port_cfg.tdm_cfg.nslots_per_frame,
++			.sample_rate = port->port_cfg.tdm_cfg.sample_rate,
++			.bit_width = port->port_cfg.tdm_cfg.slot_width,
++			.nslots_per_frame = port->port_cfg.tdm_cfg.nslots_per_frame,
++			.slot_width = port->port_cfg.tdm_cfg.slot_width,
++			.slot_mask = port->port_cfg.tdm_cfg.slot_mask,
++		};
++		struct afe_param_id_group_device_tdm_lane_cfg lcfg = {
++			.group_id = AFE_GROUP_DEVICE_ID_SECONDARY_TDM_RX,
++			.lane_mask = 0x0001,
++		};
++		struct afe_param_id_group_device_enable gen = {
++			.group_id = AFE_GROUP_DEVICE_ID_SECONDARY_TDM_RX,
++			.enable = 1,
++		};
++		int i;
++
++		gcfg.port_id[0] = AFE_PORT_ID_SECONDARY_TDM_RX;
++		for (i = 1; i < AFE_GROUP_DEVICE_NUM_PORTS; i++)
++			gcfg.port_id[i] = 0xFFFF;
++
++		ret = q6afe_port_set_param(port, &gcfg,
++					   AFE_PARAM_ID_GROUP_DEVICE_TDM_CONFIG,
++					   AFE_MODULE_GROUP_DEVICE,
++					   sizeof(gcfg));
++		if (ret) {
++			dev_err(afe->dev,
++				"SEC_TDM group tdm config failed %d\n", ret);
++			return ret;
++		}
++
++		ret = q6afe_port_set_param(port, &lcfg,
++					   AFE_PARAM_ID_GROUP_DEVICE_TDM_LANE_CFG,
++					   AFE_MODULE_GROUP_DEVICE,
++					   sizeof(lcfg));
++		if (ret) {
++			dev_err(afe->dev,
++				"SEC_TDM group lane config failed %d\n", ret);
++			return ret;
++		}
++
++		ret = q6afe_port_set_param(port, &gen,
++					   AFE_PARAM_ID_GROUP_DEVICE_ENABLE,
++					   AFE_MODULE_GROUP_DEVICE,
++					   sizeof(gen));
++		if (ret) {
++			dev_err(afe->dev,
++				"SEC_TDM group enable failed %d\n", ret);
++			return ret;
++		}
++
++		dev_info(afe->dev,
++			 "SEC_TDM group 0x%x enabled (lane=0x%x, delay=%u, api_ver=%u)\n",
++			 AFE_GROUP_DEVICE_ID_SECONDARY_TDM_RX,
++			 lcfg.lane_mask,
++			 port->port_cfg.tdm_cfg.ctrl_sync_data_delay,
++			 afe->ainfo.api_version);
++	}
++
+ 	ret  = q6afe_port_set_param_v2(port, &port->port_cfg, param_id,
+ 				       AFE_MODULE_AUDIO_DEV_INTERFACE,
+ 				       sizeof(port->port_cfg));
+@@ -1729,9 +1852,28 @@
+ 	}
+ 
+ 	if (port->scfg) {
+-		ret  = q6afe_port_set_param_v2(port, port->scfg,
+-					AFE_PARAM_ID_PORT_SLOT_MAPPING_CONFIG,
+-					AFE_MODULE_TDM, sizeof(*port->scfg));
++		if (afe->ainfo.api_version > 2) {
++			struct afe_param_id_slot_mapping_cfg_v2 scfg_v2 = {
++				.minor_version = AFE_API_VERSION_SLOT_MAPPING_CONFIG_V2,
++				.num_channels = port->scfg->num_channels,
++				.bitwidth = port->scfg->bitwidth,
++				.data_align_type = port->scfg->data_align_type,
++			};
++			int i;
++
++			for (i = 0; i < AFE_PORT_MAX_AUDIO_CHAN_CNT_V2; i++)
++				scfg_v2.ch_mapping[i] = Q6AFE_CMAP_INVALID;
++			memcpy(scfg_v2.ch_mapping, port->scfg->ch_mapping,
++			       sizeof(u16) * AFE_PORT_MAX_AUDIO_CHAN_CNT);
++
++			ret = q6afe_port_set_param_v2(port, &scfg_v2,
++						AFE_PARAM_ID_PORT_SLOT_MAPPING_CONFIG,
++						AFE_MODULE_TDM, sizeof(scfg_v2));
++		} else {
++			ret = q6afe_port_set_param_v2(port, port->scfg,
++						AFE_PARAM_ID_PORT_SLOT_MAPPING_CONFIG,
++						AFE_MODULE_TDM, sizeof(*port->scfg));
++		}
+ 		if (ret) {
+ 			dev_err(afe->dev, "AFE enable for port 0x%x failed %d\n",
+ 			port_id, ret);

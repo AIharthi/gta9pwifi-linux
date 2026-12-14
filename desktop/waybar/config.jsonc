@@ -1,0 +1,76 @@
+{
+  "layer": "top",
+  "position": "top",
+  "height": 44,
+  "spacing": 4,
+  "modules-left": [
+    "custom/apps",
+    "custom/overview",
+    "custom/close"
+  ],
+  "modules-center": [
+    "clock"
+  ],
+  "modules-right": [
+    "custom/osk",
+    "pulseaudio",
+    "battery",
+    "network",
+    "custom/power"
+  ],
+  "custom/apps": {
+    "format": "",
+    "on-click": "sh -c 'pkill -x fuzzel || fuzzel'",
+    "tooltip": false
+  },
+  "custom/overview": {
+    "format": "",
+    "on-click": "/usr/local/bin/mmsg dispatch toggleworkspaceoverview,all",
+    "tooltip": false
+  },
+  "custom/close": {
+    "format": "",
+    "on-click": "/usr/local/bin/mmsg dispatch killclient",
+    "tooltip": false
+  },
+  "custom/osk": {
+    "format": "",
+    "on-click": "sh -c 'if pgrep -x wvkbd-mobintl >/dev/null; then pkill -SIGRTMIN wvkbd-mobintl; else wvkbd-mobintl -L 300 --bg 1e1e2e --fg 313244 --fg-sp 45475a --press 89b4fa --press-sp 89b4fa --text cdd6f4 --text-sp cdd6f4 --fn \"DejaVu Sans 20\" & fi'",
+    "tooltip": false
+  },
+  "pulseaudio": {
+    "format": "{volume}%",
+    "format-muted": "0%",
+    "max-volume": 100,
+    "on-click": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
+    "on-scroll-up": "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+",
+    "on-scroll-down": "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-",
+    "tooltip": false
+  },
+  "battery": {
+    "interval": 15,
+    "states": {
+      "warning": 25,
+      "critical": 15
+    },
+    "format": "{capacity}%",
+    "format-charging": " {capacity}%",
+    "format-plugged": " {capacity}%",
+    "tooltip": false
+  },
+  "network": {
+    "format-wifi": "",
+    "format-disconnected": "",
+    "on-click": "nm-connection-editor",
+    "tooltip": false
+  },
+  "clock": {
+    "format": "{:%H:%M}",
+    "tooltip": false
+  },
+  "custom/power": {
+    "format": "",
+    "on-click": "sh -c 'choice=$(printf \"Cancel\\nReboot\\nPower Off\\n\" | fuzzel --dmenu --prompt \"Power: \" --lines 3 --width 18); case \"$choice\" in Reboot) systemctl reboot ;; \"Power Off\") systemctl poweroff ;; esac'",
+    "tooltip": false
+  }
+}

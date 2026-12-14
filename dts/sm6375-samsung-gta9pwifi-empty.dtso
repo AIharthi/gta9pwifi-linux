@@ -1,0 +1,15 @@
+/dts-v1/;
+/plugin/;
+
+/ {
+	model = "Samsung GTA9PWiFi Mainline Empty Overlay";
+	compatible = "samsung,gta9pwifi", "qcom,sm6375";
+	qcom,msm-id = <0x1fb 0x10000>, <0x242 0x10000>;
+	qcom,board-id = <0x1000b 0x0>;
+	qcom,pmic-id-size = <0x4>;
+	qcom,pmic-id = <0x2d 0x0 0x0 0x0>;
+};
+
+&soc {
+	mainline-dtbo-applied = "ok";
+};

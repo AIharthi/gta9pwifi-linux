@@ -1,0 +1,13 @@
+[Unit]
+Description=Configure USB NCM+ACM gadget for Galaxy Tab A9+
+DefaultDependencies=no
+Before=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/setup-usb-gadget.sh
+
+[Install]
+WantedBy=multi-user.target

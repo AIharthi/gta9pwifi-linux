@@ -1,0 +1,908 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Copyright (c) 2026, Debian on Samsung Galaxy Tab A9+ Wi-Fi (SM-X210) bring-up
+ * Derived from sm6375-sony-xperia-murray-pdx225.dts and SM-X210 stock DTB/DTBO.
+ */
+
+/dts-v1/;
+
+/* PMK8350 is configured to use SID6 instead of 0 */
+#define PMK8350_SID 6
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/power/qcom-rpmpd.h>
+#include <dt-bindings/soc/qcom,apr.h>
+#include <dt-bindings/sound/qcom,q6asm.h>
+#include <dt-bindings/sound/qcom,q6dsp-lpass-ports.h>
+#include "sm6375.dtsi"
+#include "pm6125.dtsi"
+#include "pmk8350.dtsi"
+#include "pmr735a.dtsi"
+
+/* PM6125 PON is used and we can't have duplicate labels */
+/delete-node/ &pmk8350_pon;
+
+/ {
+	model = "Samsung Galaxy Tab A9+ Wi-Fi (SM-X210)";
+	compatible = "samsung,gta9pwifi", "qcom,sm6375";
+	chassis-type = "tablet";
+
+	qcom,msm-id = <0x1fb 0x10000>, <0x242 0x10000>;
+	qcom,board-id = <0x1000b 0x0>;
+	qcom,pmic-id-size = <0x4>;
+	qcom,pmic-id = <0x2d 0x0 0x0 0x0>;
+
+
+	sound {
+		compatible = "samsung,gta9pwifi-sndcard";
+		pinctrl-0 = <&lpi_i2s2_active>;
+		pinctrl-names = "default";
+		model = "Samsung Galaxy Tab A9+";
+
+		mm1-dai-link {
+			link-name = "MultiMedia1";
+
+			cpu {
+				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA1>;
+			};
+		};
+
+		speaker-dai-link {
+			link-name = "SEC TDM Playback";
+
+			codec {
+				/* Quad FourSemi FS1958 smart-PAs on SEC TDM:
+				 * 0x37=slot0, 0x36=slot1, 0x34=slot2, 0x35=slot3.
+				 */
+				sound-dai = <&fs1958_37>, <&fs1958_36>,
+					    <&fs1958_34>, <&fs1958_35>;
+			};
+
+			cpu {
+				sound-dai = <&q6afedai SECONDARY_TDM_RX_0>;
+			};
+
+			platform {
+				sound-dai = <&q6routing>;
+			};
+		};
+	};
+
+	aliases {
+		serial0 = &uart1;
+	};
+
+	/* Replace zero-sized memory@80000000 with /memory for ABL + safe 2 GiB fallback */
+	/delete-node/ memory@80000000;
+
+	memory {
+		device_type = "memory";
+		reg = <0x0 0x80000000 0x0 0x80000000>;
+	};
+
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		framebuffer: framebuffer@85200000 {
+			compatible = "simple-framebuffer";
+			reg = <0 0x85200000 0 0xc00000>;
+
+			width = <1200>;
+			height = <1920>;
+			stride = <(1200 * 4)>;
+			format = "a8r8g8b8";
+			clocks = <&gcc GCC_DISP_AHB_CLK>,
+				 <&gcc GCC_DISP_HF_AXI_CLK>,
+				 <&gcc GCC_DISP_THROTTLE_CORE_CLK>,
+				 <&gcc GCC_DISP_GPLL0_DIV_CLK_SRC>;
+		};
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+		label = "gpio-keys";
+
+		pinctrl-0 = <&vol_up_n>;
+		pinctrl-names = "default";
+
+		key-volume-up {
+			label = "Volume Up";
+			linux,code = <KEY_VOLUMEUP>;
+			gpios = <&pmr735a_gpios 1 GPIO_ACTIVE_LOW>;
+			debounce-interval = <15>;
+			linux,can-disable;
+			wakeup-source;
+		};
+	};
+
+	vph_pwr: vph-pwr-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "vph_pwr";
+		regulator-min-microvolt = <3700000>;
+		regulator-max-microvolt = <3700000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+};
+
+&pil_adsp_mem {
+	reg = <0 0x86700000 0 0x2c00000>;
+};
+
+&removed_mem {
+	reg = <0 0xc0000000 0 0x9c00000>;
+};
+
+/delete-node/ &pil_cdsp_mem;
+/delete-node/ &pil_video_mem;
+/delete-node/ &pil_ipa_fw_mem;
+/delete-node/ &pil_ipa_gsi_mem;
+/delete-node/ &pil_gpu_micro_code_mem;
+
+&reserved_memory {
+	cont_splash_mem: splash_region@85200000 {
+		reg = <0 0x85200000 0 0xc00000>;
+		no-map;
+	};
+
+	pil_cdsp_mem: pil-cdsp@89300000 {
+		reg = <0 0x89300000 0 0x1e00000>;
+		no-map;
+	};
+
+	pil_video_mem: pil-video@8b100000 {
+		reg = <0 0x8b100000 0 0x500000>;
+		no-map;
+	};
+
+	pil_ipa_fw_mem: pil-ipa-fw@8b600000 {
+		reg = <0 0x8b600000 0 0x10000>;
+		no-map;
+	};
+
+	pil_ipa_gsi_mem: pil-ipa-gsi@8b610000 {
+		reg = <0 0x8b610000 0 0xa000>;
+		no-map;
+	};
+
+	pil_gpu_micro_code_mem: pil-gpu-ucode@8b61a000 {
+		reg = <0 0x8b61a000 0 0x2000>;
+		no-map;
+	};
+
+	hdm_mem: hdm@9fb00000 {
+		reg = <0 0x9fb00000 0 0x1000>;
+		no-map;
+	};
+
+	sec_rst_ex_info_mem: sec-rst-ex-info@b81ff000 {
+		reg = <0 0xb81ff000 0 0x1000>;
+		no-map;
+	};
+
+	sec_log_buf_mem: sec-log-buf@b8200000 {
+		reg = <0 0xb8200000 0 0x200000>;
+		no-map;
+	};
+
+	sec_debug_bl_mem: sec-debug-bl@b8400000 {
+		reg = <0 0xb8400000 0 0x500000>;
+		no-map;
+	};
+
+	sec_pmsg_mem: sec-pmsg@b8900000 {
+		reg = <0 0xb8900000 0 0x200000>;
+		no-map;
+	};
+
+	modem_shared_mem: modem-shared@d0000000 {
+		reg = <0 0xd0000000 0 0x6000000>;
+		no-map;
+	};
+
+	sec_qcom_rdx_mem: sec-qcom-rdx@e0000000 {
+		reg = <0 0xe0000000 0 0xad00000>;
+		no-map;
+	};
+};
+
+&soc {
+	ufs_mem_hc: ufshc@4804000 {
+		compatible = "qcom,sm6115-ufshc", "qcom,ufshc", "jedec,ufs-2.0";
+		/* Do NOT map ICE region on SM6375 */
+		reg = <0x0 0x04804000 0x0 0x3000>;
+		interrupts = <GIC_SPI 356 IRQ_TYPE_LEVEL_HIGH>;
+		phys = <&ufs_mem_phy>;
+		phy-names = "ufsphy";
+		lanes-per-direction = <1>;
+		#reset-cells = <1>;
+		resets = <&gcc GCC_UFS_PHY_BCR>;
+		reset-names = "rst";
+
+		power-domains = <&gcc UFS_PHY_GDSC>;
+		iommus = <&apps_smmu 0x60 0x0>;
+
+		clocks = <&gcc GCC_UFS_PHY_AXI_CLK>,
+			 <&gcc GCC_SYS_NOC_UFS_PHY_AXI_CLK>,
+			 <&gcc GCC_UFS_PHY_AHB_CLK>,
+			 <&gcc GCC_UFS_PHY_UNIPRO_CORE_CLK>,
+			 <&rpmcc RPM_SMD_XO_CLK_SRC>,
+			 <&gcc GCC_UFS_PHY_TX_SYMBOL_0_CLK>,
+			 <&gcc GCC_UFS_PHY_RX_SYMBOL_0_CLK>,
+			 <&gcc GCC_UFS_PHY_ICE_CORE_CLK>;
+		clock-names = "core_clk",
+			      "bus_aggr_clk",
+			      "iface_clk",
+			      "core_clk_unipro",
+			      "ref_clk",
+			      "tx_lane0_sync_clk",
+			      "rx_lane0_sync_clk",
+			      "ice_core_clk";
+
+		vcc-supply = <&pm6125_l24>;
+		vcc-max-microamp = <800000>;
+		vccq2-supply = <&pm6125_l11>;
+		vccq2-max-microamp = <800000>;
+
+		freq-table-hz = <50000000 200000000>,
+				<0 0>,
+				<0 0>,
+				<37500000 150000000>,
+				<0 0>,
+				<0 0>,
+				<0 0>,
+				<75000000 300000000>;
+
+		status = "okay";
+	};
+
+	ufs_mem_phy: phy@4807000 {
+		compatible = "qcom,sc7280-qmp-ufs-phy";
+		reg = <0x0 0x04807000 0x0 0x1000>;
+
+		clocks = <&rpmcc RPM_SMD_XO_CLK_SRC>,
+			 <&gcc GCC_UFS_PHY_PHY_AUX_CLK>,
+			 <&gcc GCC_UFS_MEM_CLKREF_CLK>;
+		clock-names = "ref",
+			      "ref_aux",
+			      "qref";
+
+		vdda-phy-supply = <&pm6125_l7>;
+		vdda-pll-supply = <&pm6125_l4>;
+
+		power-domains = <&gcc UFS_PHY_GDSC>;
+
+		resets = <&ufs_mem_hc 0>;
+		reset-names = "ufsphy";
+
+		#phy-cells = <0>;
+
+		status = "okay";
+	};
+};
+
+&gpi_dma0 {
+	status = "okay";
+};
+
+&gpi_dma1 {
+	status = "disabled";
+};
+
+&pmk8350_adc_tm {
+	status = "disabled";
+};
+
+&pmk8350_rtc {
+	status = "okay";
+};
+
+&pmr735a_gpios {
+	vol_up_n: vol-up-n-state {
+		pins = "gpio1";
+		function = "normal";
+		power-source = <1>;
+		bias-pull-up;
+		input-enable;
+	};
+};
+
+&pon_pwrkey {
+	status = "okay";
+};
+
+&pon_resin {
+	linux,code = <KEY_VOLUMEDOWN>;
+	status = "okay";
+};
+
+&qupv3_id_0 {
+	status = "okay";
+};
+
+&qupv3_id_1 {
+	status = "okay";
+};
+
+&remoteproc_mss {
+	firmware-name = "qcom/sm6375/samsung/gta9pwifi/modem.mdt";
+	status = "okay";
+};
+
+&remoteproc_adsp {
+	firmware-name = "qcom/sm6375/samsung/gta9pwifi/adsp.mdt";
+	status = "okay";
+
+	glink-edge {
+		apr {
+			compatible = "qcom,apr-v2";
+			qcom,glink-channels = "apr_audio_svc";
+			qcom,domain = <APR_DOMAIN_ADSP>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			service@3 {
+				reg = <APR_SVC_ADSP_CORE>;
+				compatible = "qcom,q6core";
+				qcom,protection-domain = "avs/audio",
+							 "msm/adsp/audio_pd";
+			};
+
+			q6afe: service@4 {
+				compatible = "qcom,q6afe";
+				reg = <APR_SVC_AFE>;
+				qcom,protection-domain = "avs/audio",
+							 "msm/adsp/audio_pd";
+
+				q6afedai: dais {
+					compatible = "qcom,q6afe-dais";
+					#address-cells = <1>;
+					#size-cells = <0>;
+					#sound-dai-cells = <1>;
+
+					dai@28 {
+						reg = <SECONDARY_TDM_RX_0>;
+						qcom,tdm-sync-mode = <0>;
+						qcom,tdm-sync-src = <1>;
+						qcom,tdm-data-out = <0>;
+						qcom,tdm-invert-sync = <0>;
+						qcom,tdm-data-delay = <1>;
+						qcom,tdm-data-align = <0>;
+					};
+				};
+
+				q6afecc: clock-controller {
+					compatible = "qcom,q6afe-clocks";
+					#clock-cells = <2>;
+				};
+			};
+
+			q6asm: service@7 {
+				compatible = "qcom,q6asm";
+				reg = <APR_SVC_ASM>;
+				qcom,protection-domain = "avs/audio",
+							 "msm/adsp/audio_pd";
+
+				q6asmdai: dais {
+					compatible = "qcom,q6asm-dais";
+					#address-cells = <1>;
+					#size-cells = <0>;
+					#sound-dai-cells = <1>;
+					iommus = <&apps_smmu 0xa1 0>;
+
+					dai@0 {
+						reg = <MSM_FRONTEND_DAI_MULTIMEDIA1>;
+					};
+
+					dai@1 {
+						reg = <MSM_FRONTEND_DAI_MULTIMEDIA2>;
+					};
+
+					dai@2 {
+						reg = <MSM_FRONTEND_DAI_MULTIMEDIA3>;
+					};
+				};
+			};
+
+			q6adm: service@8 {
+				compatible = "qcom,q6adm";
+				reg = <APR_SVC_ADM>;
+				qcom,protection-domain = "avs/audio",
+							 "msm/adsp/audio_pd";
+
+				q6routing: routing {
+					compatible = "qcom,q6adm-routing";
+					#sound-dai-cells = <0>;
+				};
+			};
+		};
+	};
+};
+
+&spi0 {
+	status = "okay";
+
+	touchscreen@0 {
+		compatible = "chipone-tddi";
+		reg = <0>;
+		spi-max-frequency = <9600000>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <22 IRQ_TYPE_EDGE_FALLING>;
+		chipone,irq-gpio = <&tlmm 22 GPIO_ACTIVE_HIGH>;
+		chipone,rst-gpio = <&tlmm 21 GPIO_ACTIVE_HIGH>;
+		chipone,x-res = <1919>;
+		chipone,y-res = <1199>;
+	};
+};
+
+&i2c8 {
+	/delete-property/ dmas;
+	/delete-property/ dma-names;
+	status = "okay";
+
+	cw2217: battery@64 {
+		compatible = "cellwise,cw2217";
+		reg = <0x64>;
+	};
+};
+
+&i2c10 {
+	/delete-property/ dmas;
+	/delete-property/ dma-names;
+	status = "okay";
+
+	/* Quad FourSemi FS1958 speaker smart-PAs on SEC TDM */
+	fs1958_37: audio-codec@37 {
+		compatible = "foursemi,fs1958";
+		reg = <0x37>;
+		sound-name-prefix = "Amplifier 0";
+		firmware-name = "qcom/sm6375/samsung/gta9pwifi/fs1958.fsm";
+		#sound-dai-cells = <0>;
+	};
+
+	fs1958_36: audio-codec@36 {
+		compatible = "foursemi,fs1958";
+		reg = <0x36>;
+		sound-name-prefix = "Amplifier 1";
+		firmware-name = "qcom/sm6375/samsung/gta9pwifi/fs1958.fsm";
+		#sound-dai-cells = <0>;
+	};
+
+	fs1958_34: audio-codec@34 {
+		compatible = "foursemi,fs1958";
+		reg = <0x34>;
+		sound-name-prefix = "Amplifier 2";
+		firmware-name = "qcom/sm6375/samsung/gta9pwifi/fs1958.fsm";
+		#sound-dai-cells = <0>;
+	};
+
+	fs1958_35: audio-codec@35 {
+		compatible = "foursemi,fs1958";
+		reg = <0x35>;
+		sound-name-prefix = "Amplifier 3";
+		firmware-name = "qcom/sm6375/samsung/gta9pwifi/fs1958.fsm";
+		#sound-dai-cells = <0>;
+	};
+};
+
+&uart1 {
+	status = "okay";
+
+	bluetooth {
+		compatible = "qcom,wcn3990-bt";
+		vddio-supply = <&pm6125_l9>;
+		vddxo-supply = <&pm6125_l16>;
+		vddrf-supply = <&pm6125_l2>;
+		vddch0-supply = <&pm6125_l23>;
+		swctrl-gpios = <&tlmm 69 GPIO_ACTIVE_HIGH>;
+		max-speed = <3200000>;
+	};
+};
+
+&rpm_requests {
+	regulators-0 {
+		compatible = "qcom,rpm-pm6125-regulators";
+
+		pm6125_s5: s5 {
+			regulator-min-microvolt = <382000>;
+			regulator-max-microvolt = <1120000>;
+		};
+
+		pm6125_s6: s6 {
+			regulator-min-microvolt = <320000>;
+			regulator-max-microvolt = <1374000>;
+		};
+
+		pm6125_s7: s7 {
+			regulator-min-microvolt = <1574000>;
+			regulator-max-microvolt = <2040000>;
+		};
+
+		pm6125_l2: l2 {
+			regulator-min-microvolt = <1170000>;
+			regulator-max-microvolt = <1304000>;
+		};
+
+		pm6125_l3: l3 {
+			regulator-min-microvolt = <1100000>;
+			regulator-max-microvolt = <1300000>;
+		};
+
+		pm6125_l4: l4 {
+			regulator-min-microvolt = <1100000>;
+			regulator-max-microvolt = <1300000>;
+			regulator-allow-set-load;
+		};
+
+		pm6125_l5: l5 {
+			regulator-min-microvolt = <1650000>;
+			regulator-max-microvolt = <2960000>;
+			regulator-allow-set-load;
+		};
+
+		pm6125_l6: l6 {
+			regulator-min-microvolt = <1080000>;
+			regulator-max-microvolt = <1304000>;
+		};
+
+		pm6125_l7: l7 {
+			regulator-min-microvolt = <880000>;
+			regulator-max-microvolt = <880000>;
+			regulator-allow-set-load;
+		};
+
+		pm6125_l8: l8 {
+			regulator-min-microvolt = <1100000>;
+			regulator-max-microvolt = <1304000>;
+		};
+
+		pm6125_l9: l9 {
+			regulator-min-microvolt = <1504000>;
+			regulator-max-microvolt = <2000000>;
+		};
+
+		pm6125_l10: l10 {
+			regulator-min-microvolt = <1620000>;
+			regulator-max-microvolt = <1980000>;
+		};
+
+		pm6125_l11: l11 {
+			regulator-min-microvolt = <1620000>;
+			regulator-max-microvolt = <1980000>;
+			regulator-allow-set-load;
+		};
+
+		pm6125_l12: l12 {
+			regulator-min-microvolt = <1620000>;
+			regulator-max-microvolt = <2000000>;
+		};
+
+		pm6125_l13: l13 {
+			regulator-min-microvolt = <1650000>;
+			regulator-max-microvolt = <1980000>;
+		};
+
+		pm6125_l14: l14 {
+			regulator-min-microvolt = <1700000>;
+			regulator-max-microvolt = <1900000>;
+		};
+
+		pm6125_l15: l15 {
+			regulator-min-microvolt = <1650000>;
+			regulator-max-microvolt = <3544000>;
+		};
+
+		pm6125_l16: l16 {
+			regulator-min-microvolt = <1620000>;
+			regulator-max-microvolt = <1980000>;
+		};
+
+		pm6125_l18: l18 {
+			regulator-min-microvolt = <830000>;
+			regulator-max-microvolt = <920000>;
+		};
+
+		pm6125_l19: l19 {
+			regulator-min-microvolt = <1624000>;
+			regulator-max-microvolt = <3304000>;
+		};
+
+		pm6125_l20: l20 {
+			regulator-min-microvolt = <1624000>;
+			regulator-max-microvolt = <3304000>;
+		};
+
+		pm6125_l21: l21 {
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3312000>;
+		};
+
+		pm6125_l22: l22 {
+			regulator-min-microvolt = <2704000>;
+			regulator-max-microvolt = <2960000>;
+			regulator-allow-set-load;
+		};
+
+		pm6125_l23: l23 {
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3312000>;
+		};
+
+		pm6125_l24: l24 {
+			regulator-min-microvolt = <2704000>;
+			regulator-max-microvolt = <3544000>;
+			regulator-allow-set-load;
+		};
+	};
+
+	regulators-1 {
+		compatible = "qcom,rpm-pmr735a-regulators";
+
+		pmr735a_l1: l1 {
+			regulator-min-microvolt = <570000>;
+			regulator-max-microvolt = <650000>;
+		};
+
+		pmr735a_l2: l2 {
+			regulator-min-microvolt = <640000>;
+			regulator-max-microvolt = <640000>;
+		};
+
+		pmr735a_l3: l3 {
+			regulator-min-microvolt = <1000000>;
+			regulator-max-microvolt = <1200000>;
+		};
+
+		pmr735a_l4: l4 {
+			regulator-min-microvolt = <1504000>;
+			regulator-max-microvolt = <2000000>;
+		};
+
+		pmr735a_l5: l5 {
+			regulator-min-microvolt = <751000>;
+			regulator-max-microvolt = <824000>;
+		};
+
+		pmr735a_l6: l6 {
+			regulator-min-microvolt = <504000>;
+			regulator-max-microvolt = <868000>;
+		};
+
+		pmr735a_l7: l7 {
+			regulator-min-microvolt = <2700000>;
+			regulator-max-microvolt = <3544000>;
+		};
+	};
+};
+
+&sdc2_off_state {
+	sd-cd-pins {
+		pins = "gpio94";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+};
+
+&sdc2_on_state {
+	sd-cd-pins {
+		pins = "gpio94";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+};
+
+&sdhc_2 {
+	status = "okay";
+
+	vmmc-supply = <&pm6125_l22>;
+	vqmmc-supply = <&pm6125_l5>;
+
+	cd-gpios = <&tlmm 94 GPIO_ACTIVE_HIGH>;
+};
+
+&tlmm {
+	gpio-reserved-ranges = <13 5>, <27 2>, <45 2>, <48 1>, <56 2>;
+
+	fs1958-rst-hog {
+		gpio-hog;
+		gpios = <43 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "fs1958-rst-n";
+	};
+};
+
+&usb_1 {
+	status = "okay";
+};
+
+&usb_1_dwc3 {
+	dr_mode = "peripheral";
+};
+
+&usb_1_hsphy {
+	vdda-pll-supply = <&pm6125_l7>;
+	vdda18-supply = <&pm6125_l10>;
+	vdda33-supply = <&pmr735a_l7>;
+	status = "okay";
+};
+
+&wifi {
+	vdd-0.8-cx-mx-supply = <&pmr735a_l2>;
+	vdd-1.8-xo-supply = <&pm6125_l16>;
+	vdd-1.3-rfa-supply = <&pm6125_l2>;
+	vdd-3.3-ch0-supply = <&pm6125_l23>;
+	vdd-3.3-ch1-supply = <&pm6125_l21>;
+	status = "okay";
+};
+
+&adreno_smmu {
+	compatible = "qcom,sm6375-smmu-v2", "qcom,adreno-smmu", "qcom,smmu-v2";
+	clocks = <&gpucc GPU_CC_AHB_CLK>,
+		 <&gcc GCC_GPU_MEMNOC_GFX_CLK>,
+		 <&gcc GCC_GPU_SNOC_DVM_GFX_CLK>;
+	clock-names = "ahb", "bus", "iface";
+	status = "okay";
+};
+
+&gpucc {
+	assigned-clocks = <&gpucc GPU_CC_GMU_CLK_SRC>;
+	assigned-clock-rates = <200000000>;
+	status = "okay";
+};
+
+&soc {
+	gmu: gmu@596a000 {
+		compatible = "qcom,adreno-gmu-wrapper";
+		reg = <0x0 0x0596a000 0x0 0x30000>;
+		reg-names = "gmu";
+		clocks = <&gpucc GPU_CC_CX_GMU_CLK>,
+			 <&gpucc GPU_CC_GX_GMU_CLK>,
+			 <&gpucc GPU_CC_AHB_CLK>,
+			 <&gpucc GPU_CC_CXO_CLK>,
+			 <&gpucc GPU_CC_CXO_AON_CLK>;
+		clock-names = "gmu", "gx_gmu", "ahb", "cxo", "cxo_aon";
+		power-domains = <&gpucc GPU_CX_GDSC>,
+				<&gpucc GPU_GX_GDSC>;
+		power-domain-names = "cx", "gx";
+	};
+
+	gpu: gpu@5900000 {
+		compatible = "qcom,adreno-619.1", "qcom,adreno";
+		reg = <0x0 0x05900000 0x0 0x40000>,
+		      <0x0 0x0599e000 0x0 0x1000>,
+		      <0x0 0x05961000 0x0 0x800>;
+		reg-names = "kgsl_3d0_reg_memory",
+			    "cx_mem",
+			    "cx_dbgc";
+		clocks = <&gpucc GPU_CC_GX_GFX3D_CLK>,
+			 <&gpucc GPU_CC_CX_GFX3D_CLK>,
+			 <&gpucc GPU_CC_CX_GFX3D_SLV_CLK>,
+			 <&gpucc GPU_CC_AHB_CLK>,
+			 <&gcc GCC_BIMC_GPU_AXI_CLK>,
+			 <&gcc GCC_GPU_MEMNOC_GFX_CLK>,
+			 <&gcc GCC_GPU_CFG_AHB_CLK>,
+			 <&gcc GCC_QMIP_GPU_CFG_AHB_CLK>,
+			 <&gpucc GPU_CC_CX_SNOC_DVM_CLK>,
+			 <&gpucc GPU_CC_CX_GMU_CLK>,
+			 <&gpucc GPU_CC_GX_GMU_CLK>,
+			 <&gpucc GPU_CC_CXO_CLK>,
+			 <&gpucc GPU_CC_GX_CXO_CLK>;
+		clock-names = "core",
+			      "cx_gfx3d",
+			      "cx_gfx3d_slv",
+			      "iface",
+			      "mem_iface",
+			      "alt_mem_iface",
+			      "cfg_ahb",
+			      "qmip_ahb",
+			      "snoc_dvm",
+			      "gmu",
+			      "gx_gmu",
+			      "xo",
+			      "gx_xo";
+		interrupts = <GIC_SPI 177 IRQ_TYPE_LEVEL_HIGH>;
+		iommus = <&adreno_smmu 0>;
+		operating-points-v2 = <&gpu_opp_table>;
+		power-domains = <&rpmpd SM6375_VDDGX>;
+		qcom,gmu = <&gmu>;
+		#cooling-cells = <2>;
+
+		gpu_zap_shader: zap-shader {
+			memory-region = <&pil_gpu_micro_code_mem>;
+			firmware-name = "qcom/sm6375/samsung/gta9pwifi/a615_zap.mdt";
+		};
+
+		gpu_opp_table: opp-table {
+			compatible = "operating-points-v2";
+
+			opp-266000000 {
+				opp-hz = /bits/ 64 <266000000>;
+				required-opps = <&rpmpd_opp_low_svs>;
+			};
+
+			opp-390000000 {
+				opp-hz = /bits/ 64 <390000000>;
+				required-opps = <&rpmpd_opp_svs>;
+			};
+
+			opp-490000000 {
+				opp-hz = /bits/ 64 <490000000>;
+				required-opps = <&rpmpd_opp_svs_plus>;
+			};
+
+			opp-650000000 {
+				opp-hz = /bits/ 64 <650000000>;
+				required-opps = <&rpmpd_opp_nom>;
+			};
+
+			opp-770000000 {
+				opp-hz = /bits/ 64 <770000000>;
+				required-opps = <&rpmpd_opp_nom_plus>;
+			};
+
+			opp-840000000 {
+				opp-hz = /bits/ 64 <840000000>;
+				required-opps = <&rpmpd_opp_turbo>;
+			};
+
+			opp-900000000 {
+				opp-hz = /bits/ 64 <900000000>;
+				required-opps = <&rpmpd_opp_turbo_no_cpr>;
+			};
+		};
+	};
+
+	lpass_tlmm: pinctrl@a7c0000 {
+		compatible = "qcom,sm6115-lpass-lpi-pinctrl";
+		reg = <0x0 0x0a7c0000 0x0 0x20000>,
+		      <0x0 0x0a950000 0x0 0x10000>;
+
+		clocks = <&q6afecc LPASS_HW_MACRO_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
+			 <&q6afecc LPASS_HW_DCODEC_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
+		clock-names = "core", "audio";
+
+		gpio-controller;
+		#gpio-cells = <2>;
+		gpio-ranges = <&lpass_tlmm 0 0 19>;
+
+		lpi_i2s2_active: lpi-i2s2-active-state {
+			clk-pins {
+				pins = "gpio10";
+				function = "i2s2_clk";
+				drive-strength = <8>;
+				bias-disable;
+				output-high;
+			};
+
+			ws-pins {
+				pins = "gpio11";
+				function = "i2s2_ws";
+				drive-strength = <8>;
+				bias-disable;
+				output-high;
+			};
+
+			data-pins {
+				pins = "gpio12", "gpio13";
+				function = "i2s2_data";
+				drive-strength = <8>;
+				bias-disable;
+				output-high;
+			};
+		};
+	};
+};
+
+&refgen {
+	regulator-always-on;
+};
+
+&xo_board_clk {
+	clock-frequency = <19200000>;
+};

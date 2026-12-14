@@ -1,0 +1,16 @@
+--- a/drivers/gpu/drm/msm/adreno/a6xx_catalog.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_catalog.c
+@@ -840,12 +840,11 @@
+ 		.revn = 619,
+ 		.fw = {
+ 			[ADRENO_FW_SQE] = "a630_sqe.fw",
+-			[ADRENO_FW_GMU] = "a619_gmu.bin",
+ 		},
+ 		.gmem = SZ_512K,
+ 		.quirks = ADRENO_QUIRK_4GB_VA,
+ 		.inactive_period = DRM_MSM_INACTIVE_PERIOD,
+-		.funcs = &a6xx_gpu_funcs,
++		.funcs = &a6xx_gmuwrapper_funcs,
+ 		.zapfw = "a615_zap.mdt",
+ 		.a6xx = &(const struct a6xx_info) {
+ 			.hwcg = a615_hwcg,

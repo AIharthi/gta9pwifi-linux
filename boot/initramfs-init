@@ -1,0 +1,136 @@
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts /proc /sys /run /newroot /mnt/media
+mount -t devpts devpts /dev/pts
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t tmpfs tmpfs /run
+mount -t configfs configfs /sys/kernel/config 2>/dev/null || true
+
+exec </dev/tty0 >/dev/tty0 2>&1 || true
+echo "=== Galaxy Tab A9+ (SM-X210) Mainline Linux 7.3 + Debian Initramfs ==="
+echo "<6>gta9pwifi-initramfs: starting" > /dev/kmsg 2>/dev/null || true
+
+GADGET_DIR="/sys/kernel/config/usb_gadget/g1"
+UDHCPD_PID=""
+TELNETD_PID=""
+
+setup_usb_gadget() {
+    [ -d /sys/kernel/config/usb_gadget ] || return 1
+    mkdir -p "$GADGET_DIR"
+    cd "$GADGET_DIR" || return 1
+    echo 0x1d6b > idVendor
+    echo 0x0104 > idProduct
+    echo 0x0100 > bcdDevice
+    echo 0x0200 > bcdUSB
+    mkdir -p strings/0x409
+    echo "gta9pwifi" > strings/0x409/serialnumber
+    echo "Samsung/Debian" > strings/0x409/manufacturer
+    echo "Galaxy Tab A9+ Debian" > strings/0x409/product
+    mkdir -p configs/c.1/strings/0x409
+    echo "NCM+ACM" > configs/c.1/strings/0x409/configuration
+    echo 250 > configs/c.1/MaxPower
+
+    NET_FUNC=""
+    for fn in ncm.usb0 ecm.usb0 rndis.usb0; do
+        if mkdir -p "functions/$fn" 2>/dev/null; then
+            if ln -s "functions/$fn" "configs/c.1/$fn" 2>/dev/null; then
+                NET_FUNC="$fn"
+                break
+            fi
+        fi
+    done
+    if mkdir -p "functions/acm.GS0" 2>/dev/null; then
+        ln -s "functions/acm.GS0" "configs/c.1/acm.GS0" 2>/dev/null || true
+    fi
+
+    UDC="$(ls /sys/class/udc 2>/dev/null | head -n 1)"
+    if [ -n "$UDC" ]; then
+        echo "$UDC" > UDC
+        sleep 1
+        ip link set usb0 up 2>/dev/null || true
+        ip addr add 172.16.42.1/24 dev usb0 2>/dev/null || true
+        udhcpd /etc/udhcpd.conf &
+        UDHCPD_PID=$!
+        telnetd -b 172.16.42.1 -l /bin/sh &
+        TELNETD_PID=$!
+        echo "USB gadget ($NET_FUNC) active on 172.16.42.1 (UDC=$UDC)"
+    else
+        echo "WARNING: No UDC controller found yet"
+    fi
+    cd /
+}
+
+teardown_usb_gadget() {
+    [ -n "$TELNETD_PID" ] && kill "$TELNETD_PID" 2>/dev/null || true
+    [ -n "$UDHCPD_PID" ] && kill "$UDHCPD_PID" 2>/dev/null || true
+    ip link set usb0 down 2>/dev/null || true
+    if [ -f "$GADGET_DIR/UDC" ]; then
+        echo "" > "$GADGET_DIR/UDC" 2>/dev/null || true
+    fi
+}
+
+setup_usb_gadget
+
+echo "Searching for rootfs (LABEL=DEBIAN_ROOT or /debian-rootfs.ext4 on microSD)..."
+FOUND=""
+i=0
+while [ "$i" -lt 16 ]; do
+    # 1) Direct labeled partition (findfs) or direct UFS/microSD partition fallback
+    FINDFS_DEV="$(busybox findfs LABEL=DEBIAN_ROOT 2>/dev/null | head -n 1)"
+    for DEV in $FINDFS_DEV /dev/sda35 /dev/mmcblk0p1 /dev/mmcblk0p2 /dev/mmcblk1p1; do
+        [ -b "$DEV" ] || continue
+        if mount -t ext4 -o rw "$DEV" /newroot 2>/dev/null; then
+            if [ -x /newroot/sbin/init ] || [ -L /newroot/sbin/init ]; then
+                FOUND="part:$DEV"
+                break 2
+            fi
+            umount /newroot 2>/dev/null || true
+        fi
+    done
+
+    # 2) Loop image on microSD partition (/dev/mmcblk*p*)
+    for p in /dev/mmcblk*p*; do
+        [ -b "$p" ] || continue
+        if mount -o ro "$p" /mnt/media 2>/dev/null; then
+            if [ -f /mnt/media/debian-rootfs.ext4 ]; then
+                mount -o remount,rw /mnt/media 2>/dev/null || true
+                LOOP="$(losetup -f 2>/dev/null)"
+                if [ -n "$LOOP" ] && losetup "$LOOP" /mnt/media/debian-rootfs.ext4 2>/dev/null; then
+                    if mount -o rw "$LOOP" /newroot 2>/dev/null; then
+                        if [ -x /newroot/sbin/init ] || [ -L /newroot/sbin/init ]; then
+                            FOUND="loop:$p/debian-rootfs.ext4"
+                            break 2
+                        fi
+                        umount /newroot 2>/dev/null || true
+                    fi
+                    losetup -d "$LOOP" 2>/dev/null || true
+                fi
+            fi
+            umount /mnt/media 2>/dev/null || true
+        fi
+    done
+
+    i=$((i + 1))
+    sleep 0.5
+done
+
+if [ -n "$FOUND" ]; then
+    echo "Found rootfs ($FOUND), switching root..."
+    teardown_usb_gadget
+    mount --move /dev /newroot/dev 2>/dev/null || mount -t devtmpfs devtmpfs /newroot/dev
+    mount --move /proc /newroot/proc
+    mount --move /sys /newroot/sys
+    mount --move /run /newroot/run
+    exec switch_root /newroot /sbin/init
+fi
+
+echo "================================================================"
+echo "ERROR: No Debian rootfs found!"
+echo "Detected block partitions (/proc/partitions):"
+cat /proc/partitions
+echo "USB gadget rescue shell active at 172.16.42.1 (telnet 172.16.42.1)"
+echo "================================================================"
+exec /bin/sh

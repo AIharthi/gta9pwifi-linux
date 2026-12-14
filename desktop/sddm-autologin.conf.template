@@ -1,0 +1,10 @@
+[Autologin]
+User=__USER__
+Session=mango.desktop
+Relogin=false
+
+[General]
+DisplayServer=x11
+
+[X11]
+MinimumVT=1

@@ -1,0 +1,15 @@
+build/
+out/
+work/
+firmware/
+*.img
+*.dtb
+*.dtbo
+*.ko
+*.o
+*.mod.c
+*.cmd
+*.pem
+*.tar.xz
+*.tar.gz
+.DS_Store

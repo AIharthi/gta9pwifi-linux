@@ -1,0 +1,172 @@
+--- a/drivers/clk/qcom/gpucc-sm6375.c
++++ b/drivers/clk/qcom/gpucc-sm6375.c
+@@ -5,6 +5,7 @@
+  */
+ 
+ #include <linux/clk-provider.h>
++#include <linux/delay.h>
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_runtime.h>
+@@ -52,7 +53,7 @@
+ 	.config_ctl_val = 0x20485699,
+ 	.config_ctl_hi_val = 0x00002261,
+ 	.config_ctl_hi1_val = 0x329a299c,
+-	.user_ctl_val = 0x00000001,
++	.user_ctl_val = 0x00000101,
+ 	.user_ctl_hi_val = 0x00000805,
+ 	.user_ctl_hi1_val = 0x00000000,
+ };
+@@ -74,6 +75,29 @@
+ 	},
+ };
+ 
++static const struct clk_div_table post_div_table_gpucc_pll0_out_even[] = {
++	{ 0x1, 2 },
++	{ }
++};
++
++static struct clk_alpha_pll_postdiv gpucc_pll0_out_even = {
++	.offset = 0x0,
++	.post_div_shift = 8,
++	.post_div_table = post_div_table_gpucc_pll0_out_even,
++	.num_post_div = ARRAY_SIZE(post_div_table_gpucc_pll0_out_even),
++	.width = 4,
++	.regs = clk_alpha_pll_regs[CLK_ALPHA_PLL_TYPE_LUCID],
++	.clkr.hw.init = &(struct clk_init_data){
++		.name = "gpucc_pll0_out_even",
++		.parent_hws = (const struct clk_hw*[]) {
++			&gpucc_pll0.clkr.hw,
++		},
++		.num_parents = 1,
++		.flags = CLK_SET_RATE_PARENT,
++		.ops = &clk_alpha_pll_postdiv_lucid_ops,
++	},
++};
++
+ /* 514MHz Configuration */
+ static const struct alpha_pll_config gpucc_pll1_config = {
+ 	.l = 0x1a,
+@@ -81,7 +105,7 @@
+ 	.config_ctl_val = 0x20485699,
+ 	.config_ctl_hi_val = 0x00002261,
+ 	.config_ctl_hi1_val = 0x329a299c,
+-	.user_ctl_val = 0x00000001,
++	.user_ctl_val = 0x00000101,
+ 	.user_ctl_hi_val = 0x00000805,
+ 	.user_ctl_hi1_val = 0x00000000,
+ };
+@@ -130,7 +154,7 @@
+ 
+ static const struct clk_parent_data gpucc_parent_data_1[] = {
+ 	{ .index = P_BI_TCXO },
+-	{ .hw = &gpucc_pll0.clkr.hw },
++	{ .hw = &gpucc_pll0_out_even.clkr.hw },
+ 	{ .hw = &gpucc_pll0.clkr.hw },
+ 	{ .hw = &gpucc_pll1.clkr.hw },
+ 	{ .hw = &gpucc_pll1.clkr.hw },
+@@ -157,16 +181,50 @@
+ };
+ 
+ static const struct freq_tbl ftbl_gpucc_gx_gfx3d_clk_src[] = {
+-	F(266000000, P_GPU_CC_PLL0_OUT_EVEN, 2, 0, 0),
+-	F(390000000, P_GPU_CC_PLL0_OUT_EVEN, 2, 0, 0),
+-	F(490000000, P_GPU_CC_PLL0_OUT_EVEN, 2, 0, 0),
+-	F(650000000, P_GPU_CC_PLL0_OUT_EVEN, 2, 0, 0),
+-	F(770000000, P_GPU_CC_PLL0_OUT_EVEN, 2, 0, 0),
+-	F(840000000, P_GPU_CC_PLL0_OUT_EVEN, 2, 0, 0),
+-	F(900000000, P_GPU_CC_PLL0_OUT_EVEN, 2, 0, 0),
++	F(266000000, P_GPU_CC_PLL0_OUT_EVEN, 1, 0, 0),
++	F(390000000, P_GPU_CC_PLL0_OUT_EVEN, 1, 0, 0),
++	F(490000000, P_GPU_CC_PLL0_OUT_EVEN, 1, 0, 0),
++	F(650000000, P_GPU_CC_PLL0_OUT_EVEN, 1, 0, 0),
++	F(770000000, P_GPU_CC_PLL0_OUT_EVEN, 1, 0, 0),
++	F(840000000, P_GPU_CC_PLL0_OUT_EVEN, 1, 0, 0),
++	F(900000000, P_GPU_CC_PLL0_OUT_EVEN, 1, 0, 0),
+ 	{ }
+ };
+ 
++static int gpucc_gfx3d_rcg_enable(struct clk_hw *hw)
++{
++	struct clk_rcg2 *rcg = to_clk_rcg2(hw);
++	u32 val;
++	int count, ret;
++
++	regmap_update_bits(rcg->clkr.regmap, 0x1028, 0x00015011, 0x00015011);
++	regmap_update_bits(rcg->clkr.regmap, 0x1024, 0x00800000, 0x00800000);
++
++	ret = regmap_update_bits(rcg->clkr.regmap, rcg->cmd_rcgr, BIT(1), BIT(1));
++	if (ret)
++		return ret;
++
++	for (count = 500; count > 0; count--) {
++		ret = regmap_read(rcg->clkr.regmap, rcg->cmd_rcgr, &val);
++		if (ret)
++			return ret;
++		if (!(val & BIT(31)))
++			return 0;
++		udelay(1);
++	}
++
++	return 0;
++}
++
++static void gpucc_gfx3d_rcg_disable(struct clk_hw *hw)
++{
++	struct clk_rcg2 *rcg = to_clk_rcg2(hw);
++
++	regmap_update_bits(rcg->clkr.regmap, rcg->cmd_rcgr, BIT(1), 0);
++}
++
++static struct clk_ops gpucc_gfx3d_rcg_ops;
++
+ static struct clk_rcg2 gpucc_gx_gfx3d_clk_src = {
+ 	.cmd_rcgr = 0x101c,
+ 	.mnd_width = 0,
+@@ -178,7 +236,7 @@
+ 		.parent_data = gpucc_parent_data_1,
+ 		.num_parents = ARRAY_SIZE(gpucc_parent_data_1),
+ 		.flags = CLK_SET_RATE_PARENT | CLK_OPS_PARENT_ENABLE,
+-		.ops = &clk_rcg2_ops,
++		.ops = &gpucc_gfx3d_rcg_ops,
+ 	},
+ };
+ 
+@@ -375,6 +433,7 @@
+ 	.pd = {
+ 		.name = "gpu_gx_gdsc",
+ 	},
++	.parent = &gpu_cx_gdsc.pd,
+ 	.pwrsts = PWRSTS_OFF_ON,
+ 	.flags = CLAMP_IO | SW_RESET | AON_RESET,
+ };
+@@ -395,6 +454,7 @@
+ 	[GPU_CC_PLL0] = &gpucc_pll0.clkr,
+ 	[GPU_CC_PLL1] = &gpucc_pll1.clkr,
+ 	[GPU_CC_SLEEP_CLK] = &gpucc_sleep_clk.clkr,
++	[GPU_CC_SLEEP_CLK + 1] = &gpucc_pll0_out_even.clkr,
+ };
+ 
+ static const struct qcom_reset_map gpucc_sm6375_resets[] = {
+@@ -454,6 +514,21 @@
+ 	clk_lucid_pll_configure(&gpucc_pll0, regmap, &gpucc_pll0_config);
+ 	clk_lucid_pll_configure(&gpucc_pll1, regmap, &gpucc_pll1_config);
+ 
++	/* Set recommended WAKEUP/SLEEP settings for gpucc_cx_gmu_clk */
++	qcom_branch_set_wakeup(regmap, gpucc_cx_gmu_clk, 0xf);
++	qcom_branch_set_sleep(regmap, gpucc_cx_gmu_clk, 0xf);
++
++	qcom_branch_set_force_mem_core(regmap, gpucc_gx_gfx3d_clk, true);
++	qcom_branch_set_force_periph_on(regmap, gpucc_gx_gfx3d_clk, true);
++
++	/* Enable Clock Ramp Controller (CRC) for gpucc_gx_gfx3d_clk_src */
++	regmap_update_bits(regmap, 0x1028, 0x00015011, 0x00015011);
++	regmap_update_bits(regmap, 0x1024, 0x00800000, 0x00800000);
++
++	gpucc_gfx3d_rcg_ops = clk_rcg2_ops;
++	gpucc_gfx3d_rcg_ops.enable = gpucc_gfx3d_rcg_enable;
++	gpucc_gfx3d_rcg_ops.disable = gpucc_gfx3d_rcg_disable;
++
+ 	ret = qcom_cc_really_probe(&pdev->dev, &gpucc_sm6375_desc, regmap);
+ 	pm_runtime_put(&pdev->dev);
+ 

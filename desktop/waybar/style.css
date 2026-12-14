@@ -1,0 +1,65 @@
+* {
+  font-family: "FontAwesome", "DejaVu Sans", sans-serif;
+  font-size: 18px;
+  border: none;
+  border-radius: 12px;
+}
+
+window#waybar {
+  background-color: #181825;
+  color: #cdd6f4;
+  padding: 2px 6px;
+}
+
+#custom-apps, #custom-overview, #custom-close,
+#custom-osk, #pulseaudio, #battery, #network, #clock, #custom-power {
+  background-color: #313244;
+  color: #cdd6f4;
+  min-width: 38px;
+  padding: 4px 12px;
+  margin: 4px 2px;
+}
+
+#clock, #pulseaudio, #battery {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+#custom-apps {
+  background-color: #89b4fa;
+  color: #1e1e2e;
+}
+
+#custom-osk {
+  background-color: #a6e3a1;
+  color: #1e1e2e;
+}
+
+#custom-close {
+  background-color: #f38ba8;
+  color: #1e1e2e;
+}
+
+#pulseaudio.muted {
+  color: #f38ba8;
+}
+
+#battery.charging, #battery.plugged {
+  color: #a6e3a1;
+}
+
+#battery.warning:not(.charging) {
+  color: #f9e2af;
+}
+
+#battery.critical:not(.charging) {
+  color: #f38ba8;
+}
+
+#network.disconnected {
+  color: #6c7086;
+}
+
+#custom-power {
+  background-color: #45475a;
+}
