@@ -99,7 +99,12 @@ echo "[4/5] Configuring SDDM autologin for $TARGET_USER..."
 mkdir -p /etc/sddm.conf.d
 sed "s/__USER__/${TARGET_USER}/g" "$REPO_DIR/desktop/sddm-autologin.conf.template" > /etc/sddm.conf.d/autologin.conf
 
-echo "[5/5] Enabling USB gadget + ALSA SEC_TDM speaker mixer..."
+echo "[5/5] Enabling USB gadget + WirePlumber/UCM2 + ALSA SEC_TDM speaker mixer..."
+install -Dm644 "$REPO_DIR/desktop/wireplumber/51-gta9pwifi-audio.conf" /etc/wireplumber/wireplumber.conf.d/51-gta9pwifi-audio.conf
+install -Dm644 "$REPO_DIR/desktop/ucm2/Samsung/gta9pwifi/gta9pwifi.conf" /usr/share/alsa/ucm2/Samsung/gta9pwifi/gta9pwifi.conf
+install -Dm644 "$REPO_DIR/desktop/ucm2/Samsung/gta9pwifi/HiFi.conf" /usr/share/alsa/ucm2/Samsung/gta9pwifi/HiFi.conf
+install -Dm644 "$REPO_DIR/desktop/ucm2/conf.d/sm6375/Samsung Galaxy Tab A9+.conf" "/usr/share/alsa/ucm2/conf.d/sm6375/Samsung Galaxy Tab A9+.conf"
+
 install -Dm755 "$REPO_DIR/boot/setup-usb-gadget.sh" /usr/local/sbin/setup-usb-gadget.sh
 install -Dm644 "$REPO_DIR/boot/usb-gadget.service" /etc/systemd/system/usb-gadget.service
 systemctl enable usb-gadget.service NetworkManager sddm 2>/dev/null || true
