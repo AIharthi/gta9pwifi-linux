@@ -1,8 +1,0 @@
-[Desktop Entry]
-Name=YouTube Lite
-Comment=Low-RAM touch-friendly YouTube client (GTK3 + mpv + yt-dlp)
-Exec=/usr/local/bin/gta9p-yt
-Icon=video-display
-Terminal=false
-Type=Application
-Categories=AudioVideo;Video;Network;

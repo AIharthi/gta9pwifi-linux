@@ -1,61 +1,60 @@
 #!/usr/bin/env bash
+# Wayland brightness controller for Samsung Galaxy Tab A9+ Wi-Fi (SM-X210)
+# Uses a click-through wlr-layer-shell overlay dimmer (gta9p-dimmer) so it
+# works reliably under simpledrm where DRM gamma LUTs are unsupported.
 set -euo pipefail
 
-# Wayland gamma-based brightness controller for simpledrm + MangoWC.
-STATE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}"
-STATE_FILE="$STATE_DIR/gta9p-brightness"
-mkdir -p "$STATE_DIR"
+STATE_FILE="${XDG_RUNTIME_DIR:-/tmp}/gta9p-brightness"
+MIN_PCT=20
+MAX_PCT=100
 
-get_val() {
-  local v=100
+get_pct() {
   if [ -f "$STATE_FILE" ]; then
-    v="$(cat "$STATE_FILE" 2>/dev/null || echo 100)"
+    cat "$STATE_FILE"
+  else
+    echo "100"
   fi
-  if ! [[ "$v" =~ ^[0-9]+$ ]]; then v=100; fi
-  [ "$v" -lt 20 ] && v=20
-  [ "$v" -gt 100 ] && v=100
-  echo "$v"
 }
 
-apply_val() {
-  local v="$1"
-  [ "$v" -lt 20 ] && v=20
-  [ "$v" -gt 100 ] && v=100
-  echo "$v" > "$STATE_FILE"
-  pkill -x gammastep 2>/dev/null || true
-  if [ "$v" -lt 100 ]; then
-    local frac
-    frac="$(awk -v x="$v" 'BEGIN { printf "%.2f", x / 100.0 }')"
-    nohup gammastep -m wayland -O 6500 -b "$frac" >/dev/null 2>&1 &
+apply_pct() {
+  local pct="$1"
+  if [ "$pct" -lt "$MIN_PCT" ]; then pct="$MIN_PCT"; fi
+  if [ "$pct" -gt "$MAX_PCT" ]; then pct="$MAX_PCT"; fi
+
+  echo "$pct" > "$STATE_FILE"
+
+  pkill -x gta9p-dimmer 2>/dev/null || true
+  if [ "$pct" -lt 100 ]; then
+    local alpha
+    alpha="$(awk -v p="$pct" 'BEGIN { printf "%.2f", (100.0 - p) / 100.0 }')"
+    nohup /usr/local/bin/gta9p-dimmer "$alpha" >/dev/null 2>&1 </dev/null &
   fi
+
   pkill -RTMIN+8 waybar 2>/dev/null || true
 }
 
-cmd="${1:-get}"
-case "$cmd" in
+case "${1:-get}" in
   get)
-    get_val
+    get_pct
     ;;
   set)
-    apply_val "${2:-100}"
+    apply_pct "${2:-100}"
     ;;
   up)
-    cur="$(get_val)"
-    apply_val "$((cur + 10))"
+    cur="$(get_pct)"
+    apply_pct $((cur + 10))
     ;;
   down)
-    cur="$(get_val)"
-    apply_val "$((cur - 10))"
+    cur="$(get_pct)"
+    apply_pct $((cur - 10))
     ;;
   menu)
-    choice="$(printf "100%%\n85%%\n70%%\n55%%\n40%%\n25%%\n" | fuzzel --dmenu --prompt "Brightness: " --lines 6 --width 18 || true)"
-    choice="${choice%%%}"
-    if [[ "$choice" =~ ^[0-9]+$ ]]; then
-      apply_val "$choice"
-    fi
+    choice="$(printf '100%%\n85%%\n70%%\n55%%\n40%%\n25%%\n' | fuzzel --dmenu --prompt 'Brightness: ' --lines 6 --width 16)" || exit 0
+    pct="${choice%%%}"
+    [ -n "$pct" ] && apply_pct "$pct"
     ;;
   *)
-    echo "Usage: gta9p-brightness {get|set <20..100>|up|down|menu}" >&2
+    echo "Usage: gta9p-brightness [get|set <20..100>|up|down|menu]" >&2
     exit 1
     ;;
 esac

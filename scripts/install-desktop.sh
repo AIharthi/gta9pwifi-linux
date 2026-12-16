@@ -42,8 +42,7 @@ case "$DISTRO" in
       waybar fuzzel swaybg sddm fonts-font-awesome fonts-dejavu-core \
       pipewire wireplumber pipewire-pulse alsa-utils \
       network-manager network-manager-gnome grim \
-      mpv yt-dlp gammastep python3-gi gir1.2-gtk-3.0 \
-      gir1.2-webkit2-4.1 gir1.2-gdkpixbuf-2.0 python3-requests \
+      libgtk-3-dev libgtk-layer-shell-dev \
       qrtr-tools pd-mapper tqftpserv rmtfs || true
     ;;
   arch)
@@ -87,8 +86,8 @@ echo "[3/5] Installing session wrapper, desktop configs, and systemd helpers..."
 install -Dm755 "$REPO_DIR/desktop/mango-session" /usr/local/bin/mango-session
 install -Dm755 "$REPO_DIR/desktop/bin/gta9p-close" /usr/local/bin/gta9p-close
 install -Dm755 "$REPO_DIR/desktop/bin/gta9p-brightness" /usr/local/bin/gta9p-brightness
-install -Dm755 "$REPO_DIR/desktop/bin/gta9p-yt" /usr/local/bin/gta9p-yt
-install -Dm644 "$REPO_DIR/desktop/gta9p-yt.desktop" /usr/share/applications/gta9p-yt.desktop
+gcc -O2 "$REPO_DIR/desktop/bin/gta9p-dimmer.c" -o /usr/local/bin/gta9p-dimmer $(pkg-config --cflags --libs gtk+-3.0 gtk-layer-shell-0)
+chmod 755 /usr/local/bin/gta9p-dimmer
 install -Dm644 "$REPO_DIR/desktop/mango.desktop" /usr/local/share/wayland-sessions/mango.desktop
 mkdir -p /usr/share/wayland-sessions
 cp /usr/local/share/wayland-sessions/mango.desktop /usr/share/wayland-sessions/mango.desktop
