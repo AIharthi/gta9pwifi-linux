@@ -18,7 +18,7 @@ use std::process::Command;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const STYLE_CSS: &str = include_str!("style.css");
 const MAX_THUMB_CACHE: usize = 120;
@@ -99,6 +99,8 @@ struct AppState {
     cool_mode: Cell<bool>,
     fullscreen: Cell<bool>,
     hud_visible: Cell<bool>,
+    hud_gen: Cell<u64>,
+    sleep_end: Cell<Option<Instant>>,
     scrubbing: Cell<bool>,
     current_video_id: RefCell<Option<String>>,
     current_channel_id: RefCell<Option<String>>,
@@ -110,7 +112,7 @@ struct AppState {
     mpv: Arc<MpvPlayer>,
 }
 
-pub fn build_ui(app: &Application, initial_play: Option<String>) {
+pub fn build_ui(app: &Application, initial_play: Option<String>, start_fullscreen: bool) {
     let provider = CssProvider::new();
     provider.load_from_string(STYLE_CSS);
     if let Some(display) = gdk4::Display::default() {
@@ -177,6 +179,8 @@ pub fn build_ui(app: &Application, initial_play: Option<String>) {
         cool_mode: Cell::new(true),
         fullscreen: Cell::new(false),
         hud_visible: Cell::new(true),
+        hud_gen: Cell::new(0),
+        sleep_end: Cell::new(None),
         scrubbing: Cell::new(false),
         current_video_id: RefCell::new(None),
         current_channel_id: RefCell::new(None),
@@ -225,6 +229,10 @@ pub fn build_ui(app: &Application, initial_play: Option<String>) {
     spacer.set_vexpand(true);
     dock.append(&spacer);
 
+    let sleep_btn = Button::with_label("☾ Sleep");
+    sleep_btn.add_css_class("sleep-pill");
+    dock.append(&sleep_btn);
+
     let account_btn = Button::with_label("Sign In");
     account_btn.add_css_class("account-pill");
     dock.append(&account_btn);
@@ -234,6 +242,34 @@ pub fn build_ui(app: &Application, initial_play: Option<String>) {
     dock.append(&thermal_btn);
 
     root.append(&dock);
+
+    // Sleep Timer Popover
+    let sleep_pop = Popover::new();
+    sleep_pop.set_parent(&sleep_btn);
+    let sleep_box = GtkBox::new(Orientation::Vertical, 8);
+    sleep_box.set_margin_start(12);
+    sleep_box.set_margin_end(12);
+    sleep_box.set_margin_top(12);
+    sleep_box.set_margin_bottom(12);
+    let sleep_status_lbl = Label::new(Some("Auto power-off timer"));
+    sleep_status_lbl.add_css_class("card-title");
+    sleep_box.append(&sleep_status_lbl);
+
+    let sleep_grid = GtkBox::new(Orientation::Horizontal, 6);
+    let mut sleep_preset_btns: Vec<(u64, Button)> = Vec::new();
+    for mins in [15u64, 30, 45, 60, 90] {
+        let b = Button::with_label(&format!("{mins}m"));
+        b.add_css_class("pill-btn");
+        sleep_grid.append(&b);
+        sleep_preset_btns.push((mins, b));
+    }
+    sleep_box.append(&sleep_grid);
+
+    let sleep_cancel_btn = Button::with_label("Cancel Timer");
+    sleep_cancel_btn.add_css_class("pill-btn");
+    sleep_cancel_btn.set_visible(false);
+    sleep_box.append(&sleep_cancel_btn);
+    sleep_pop.set_child(Some(&sleep_box));
 
     // Account Popover
     let acc_pop = Popover::new();
@@ -421,6 +457,10 @@ pub fn build_ui(app: &Application, initial_play: Option<String>) {
     speed_btn.add_css_class("hud-btn");
     let hud_thermal_lbl = Label::new(Some(&format!("❄ {}°C", read_soc_temp_c())));
     hud_thermal_lbl.add_css_class("thermal-pill");
+    let hud_sleep_lbl = Label::new(Some(""));
+    hud_sleep_lbl.add_css_class("sleep-pill");
+    hud_sleep_lbl.add_css_class("sleep-pill-active");
+    hud_sleep_lbl.set_visible(false);
     let fs_btn = Button::with_label("⛶");
     fs_btn.add_css_class("hud-btn");
 
@@ -428,6 +468,7 @@ pub fn build_ui(app: &Application, initial_play: Option<String>) {
     hud_top.append(&hud_title);
     hud_top.append(&quality_btn);
     hud_top.append(&speed_btn);
+    hud_top.append(&hud_sleep_lbl);
     hud_top.append(&hud_thermal_lbl);
     hud_top.append(&fs_btn);
 
@@ -468,9 +509,21 @@ pub fn build_ui(app: &Application, initial_play: Option<String>) {
         #[weak]
         hud_box,
         move |_, _, _, _| {
+            let next_gen = state.hud_gen.get().wrapping_add(1);
+            state.hud_gen.set(next_gen);
             let show = !state.hud_visible.get();
             state.hud_visible.set(show);
             hud_box.set_visible(show);
+            if show && state.fullscreen.get() {
+                let st_c = Rc::clone(&state);
+                let hb = hud_box.clone();
+                glib::timeout_add_local_once(Duration::from_secs(3), move || {
+                    if st_c.hud_gen.get() == next_gen && st_c.fullscreen.get() {
+                        st_c.hud_visible.set(false);
+                        hb.set_visible(false);
+                    }
+                });
+            }
         }
     ));
     gl_area.add_controller(tap);
@@ -1092,20 +1145,56 @@ pub fn build_ui(app: &Application, initial_play: Option<String>) {
         }
     ));
 
+    let set_fullscreen: Rc<dyn Fn(bool)> = {
+        let st = Rc::clone(&state);
+        let w = win.clone();
+        let dk = dock.clone();
+        let dr = drawer.clone();
+        let so = stage_overlay.clone();
+        let fb = fs_btn.clone();
+        let hb = hud_box.clone();
+        Rc::new(move |fs: bool| {
+            st.fullscreen.set(fs);
+            if fs {
+                w.fullscreen();
+                so.add_css_class("player-stage-fs");
+                fb.set_label("↙");
+                let g = st.hud_gen.get().wrapping_add(1);
+                st.hud_gen.set(g);
+                st.hud_visible.set(true);
+                hb.set_visible(true);
+                let st_c = Rc::clone(&st);
+                let hb_c = hb.clone();
+                glib::timeout_add_local_once(Duration::from_secs(3), move || {
+                    if st_c.hud_gen.get() == g && st_c.fullscreen.get() {
+                        st_c.hud_visible.set(false);
+                        hb_c.set_visible(false);
+                    }
+                });
+            } else {
+                w.unfullscreen();
+                so.remove_css_class("player-stage-fs");
+                fb.set_label("⛶");
+                let g = st.hud_gen.get().wrapping_add(1);
+                st.hud_gen.set(g);
+                st.hud_visible.set(true);
+                hb.set_visible(true);
+            }
+            dk.set_visible(!fs);
+            dr.set_visible(!fs);
+        })
+    };
+
     back_btn.connect_clicked(clone!(
         #[strong]
         state,
+        #[strong]
+        set_fullscreen,
         #[weak]
         stack,
-        #[weak]
-        dock,
-        #[weak]
-        drawer,
         move |_| {
             state.mpv.stop();
-            state.fullscreen.set(false);
-            dock.set_visible(true);
-            drawer.set_visible(true);
+            set_fullscreen(false);
             stack.set_visible_child_name("browse");
         }
     ));
@@ -1167,15 +1256,71 @@ pub fn build_ui(app: &Application, initial_play: Option<String>) {
     fs_btn.connect_clicked(clone!(
         #[strong]
         state,
-        #[weak]
-        dock,
-        #[weak]
-        drawer,
+        #[strong]
+        set_fullscreen,
         move |_| {
-            let fs = !state.fullscreen.get();
-            state.fullscreen.set(fs);
-            dock.set_visible(!fs);
-            drawer.set_visible(!fs);
+            set_fullscreen(!state.fullscreen.get());
+        }
+    ));
+
+    sleep_btn.connect_clicked(clone!(
+        #[weak]
+        sleep_pop,
+        move |_| {
+            sleep_pop.popup();
+        }
+    ));
+
+    for (mins, b) in sleep_preset_btns {
+        b.connect_clicked(clone!(
+            #[strong]
+            state,
+            #[weak]
+            sleep_btn,
+            #[weak]
+            sleep_cancel_btn,
+            #[weak]
+            sleep_status_lbl,
+            #[weak]
+            hud_sleep_lbl,
+            #[weak]
+            sleep_pop,
+            move |_| {
+                let deadline = Instant::now() + Duration::from_secs(mins * 60);
+                state.sleep_end.set(Some(deadline));
+                let txt = format!("☾ {mins}m");
+                sleep_btn.set_label(&txt);
+                sleep_btn.add_css_class("sleep-pill-active");
+                sleep_status_lbl.set_text(&format!("Powering off in {mins:02}:00"));
+                sleep_cancel_btn.set_visible(true);
+                hud_sleep_lbl.set_text(&txt);
+                hud_sleep_lbl.set_visible(true);
+                sleep_pop.popdown();
+            }
+        ));
+    }
+
+    sleep_cancel_btn.connect_clicked(clone!(
+        #[strong]
+        state,
+        #[weak]
+        sleep_btn,
+        #[weak]
+        sleep_cancel_btn,
+        #[weak]
+        sleep_status_lbl,
+        #[weak]
+        hud_sleep_lbl,
+        #[weak]
+        sleep_pop,
+        move |_| {
+            state.sleep_end.set(None);
+            sleep_btn.set_label("☾ Sleep");
+            sleep_btn.remove_css_class("sleep-pill-active");
+            sleep_status_lbl.set_text("Auto power-off timer");
+            sleep_cancel_btn.set_visible(false);
+            hud_sleep_lbl.set_visible(false);
+            sleep_pop.popdown();
         }
     ));
 
@@ -1298,6 +1443,55 @@ pub fn build_ui(app: &Application, initial_play: Option<String>) {
         ),
     );
 
+    // 1s Sleep timer countdown
+    glib::timeout_add_local(
+        Duration::from_secs(1),
+        clone!(
+            #[strong]
+            state,
+            #[weak]
+            sleep_btn,
+            #[weak]
+            sleep_cancel_btn,
+            #[weak]
+            sleep_status_lbl,
+            #[weak]
+            hud_sleep_lbl,
+            #[upgrade_or]
+            glib::ControlFlow::Break,
+            move || {
+                if let Some(deadline) = state.sleep_end.get() {
+                    let now = Instant::now();
+                    if now >= deadline {
+                        state.sleep_end.set(None);
+                        sleep_btn.set_label("☾ Sleep");
+                        sleep_btn.remove_css_class("sleep-pill-active");
+                        sleep_cancel_btn.set_visible(false);
+                        hud_sleep_lbl.set_visible(false);
+                        state.mpv.stop();
+                        if Command::new("systemctl").args(["poweroff", "-i"]).spawn().is_err() {
+                            let _ = Command::new("systemctl").arg("poweroff").spawn();
+                        }
+                        return glib::ControlFlow::Break;
+                    }
+                    let rem = deadline.duration_since(now).as_secs();
+                    let mins = rem / 60;
+                    let secs = rem % 60;
+                    let short = if rem >= 60 {
+                        format!("☾ {}m", (rem + 59) / 60)
+                    } else {
+                        format!("☾ {rem}s")
+                    };
+                    sleep_btn.set_label(&short);
+                    hud_sleep_lbl.set_text(&short);
+                    hud_sleep_lbl.set_visible(true);
+                    sleep_status_lbl.set_text(&format!("Powering off in {mins:02}:{secs:02}"));
+                }
+                glib::ControlFlow::Continue
+            }
+        ),
+    );
+
     win.present();
     refresh_account_ui();
     if let Some(vid) = initial_play {
@@ -1312,6 +1506,9 @@ pub fn build_ui(app: &Application, initial_play: Option<String>) {
             thumb_url: String::new(),
             progress_pct: None,
         });
+        if start_fullscreen {
+            set_fullscreen(true);
+        }
     } else {
         fetch_tab_feed(FeedTab::Home);
     }

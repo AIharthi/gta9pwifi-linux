@@ -89,6 +89,7 @@ install -Dm755 "$REPO_DIR/desktop/bin/auratube-auth" /usr/local/bin/auratube-aut
 install -Dm644 "$REPO_DIR/desktop/auratube.svg" /usr/share/icons/hicolor/scalable/apps/auratube.svg
 install -Dm644 "$REPO_DIR/desktop/auratube.desktop" /usr/share/applications/auratube.desktop
 install -Dm644 "$REPO_DIR/desktop/udev/90-gta9p-backlight.rules" /etc/udev/rules.d/90-gta9p-backlight.rules
+install -Dm644 "$REPO_DIR/desktop/polkit/50-gta9p-poweroff.rules" /etc/polkit-1/rules.d/50-gta9p-poweroff.rules
 mkdir -p /etc/modules-load.d
 echo "gta9p_dsi_bl" > /etc/modules-load.d/gta9p-backlight.conf
 install -Dm644 "$REPO_DIR/desktop/mango.desktop" /usr/local/share/wayland-sessions/mango.desktop
