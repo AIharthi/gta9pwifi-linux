@@ -13,6 +13,7 @@
   ],
   "modules-right": [
     "custom/osk",
+    "custom/brightness",
     "pulseaudio",
     "battery",
     "network",
@@ -30,12 +31,22 @@
   },
   "custom/close": {
     "format": "",
-    "on-click": "/usr/local/bin/mmsg dispatch killclient",
+    "on-click": "/usr/local/bin/gta9p-close",
     "tooltip": false
   },
   "custom/osk": {
     "format": "",
     "on-click": "sh -c 'if pgrep -x wvkbd-mobintl >/dev/null; then pkill -SIGRTMIN wvkbd-mobintl; else wvkbd-mobintl -L 300 --bg 1e1e2e --fg 313244 --fg-sp 45475a --press 89b4fa --press-sp 89b4fa --text cdd6f4 --text-sp cdd6f4 --fn \"DejaVu Sans 20\" & fi'",
+    "tooltip": false
+  },
+  "custom/brightness": {
+    "exec": "/usr/local/bin/gta9p-brightness get",
+    "interval": "once",
+    "signal": 8,
+    "format": " {}%",
+    "on-click": "/usr/local/bin/gta9p-brightness menu",
+    "on-scroll-up": "/usr/local/bin/gta9p-brightness up",
+    "on-scroll-down": "/usr/local/bin/gta9p-brightness down",
     "tooltip": false
   },
   "pulseaudio": {

@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Wayland gamma-based brightness controller for simpledrm + MangoWC.
+STATE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}"
+STATE_FILE="$STATE_DIR/gta9p-brightness"
+mkdir -p "$STATE_DIR"
+
+get_val() {
+  local v=100
+  if [ -f "$STATE_FILE" ]; then
+    v="$(cat "$STATE_FILE" 2>/dev/null || echo 100)"
+  fi
+  if ! [[ "$v" =~ ^[0-9]+$ ]]; then v=100; fi
+  [ "$v" -lt 20 ] && v=20
+  [ "$v" -gt 100 ] && v=100
+  echo "$v"
+}
+
+apply_val() {
+  local v="$1"
+  [ "$v" -lt 20 ] && v=20
+  [ "$v" -gt 100 ] && v=100
+  echo "$v" > "$STATE_FILE"
+  pkill -x gammastep 2>/dev/null || true
+  if [ "$v" -lt 100 ]; then
+    local frac
+    frac="$(awk -v x="$v" 'BEGIN { printf "%.2f", x / 100.0 }')"
+    nohup gammastep -m wayland -O 6500 -b "$frac" >/dev/null 2>&1 &
+  fi
+  pkill -RTMIN+8 waybar 2>/dev/null || true
+}
+
+cmd="${1:-get}"
+case "$cmd" in
+  get)
+    get_val
+    ;;
+  set)
+    apply_val "${2:-100}"
+    ;;
+  up)
+    cur="$(get_val)"
+    apply_val "$((cur + 10))"
+    ;;
+  down)
+    cur="$(get_val)"
+    apply_val "$((cur - 10))"
+    ;;
+  menu)
+    choice="$(printf "100%%\n85%%\n70%%\n55%%\n40%%\n25%%\n" | fuzzel --dmenu --prompt "Brightness: " --lines 6 --width 18 || true)"
+    choice="${choice%%%}"
+    if [[ "$choice" =~ ^[0-9]+$ ]]; then
+      apply_val "$choice"
+    fi
+    ;;
+  *)
+    echo "Usage: gta9p-brightness {get|set <20..100>|up|down|menu}" >&2
+    exit 1
+    ;;
+esac

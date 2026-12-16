@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Close the active/focused MangoWC client reliably from Waybar touch tap.
+if [ -z "${MANGO_INSTANCE_SIGNATURE:-}" ]; then
+  sock="$(ls -1 "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/mango-*.sock 2>/dev/null | head -n1 || true)"
+  [ -n "$sock" ] && export MANGO_INSTANCE_SIGNATURE="$sock"
+fi
+
+CID="$(/usr/local/bin/mmsg get focusing-client 2>/dev/null | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    if "id" in d:
+        print(d["id"])
+except Exception:
+    pass
+' 2>/dev/null || true)"
+
+if [ -z "$CID" ]; then
+  CID="$(/usr/local/bin/mmsg get all-clients 2>/dev/null | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    cs = d.get("clients", [])
+    for c in cs:
+        if c.get("focused") or c.get("is_focused"):
+            print(c["id"]); sys.exit(0)
+    if cs:
+        print(cs[0]["id"])
+except Exception:
+    pass
+' 2>/dev/null || true)"
+fi
+
+if [ -n "$CID" ]; then
+  exec /usr/local/bin/mmsg dispatch killclient "client,$CID"
+else
+  exec /usr/local/bin/mmsg dispatch killclient
+fi
