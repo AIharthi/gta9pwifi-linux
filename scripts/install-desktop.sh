@@ -85,10 +85,19 @@ echo "[3/5] Installing session wrapper, desktop configs, and systemd helpers..."
 install -Dm755 "$REPO_DIR/desktop/mango-session" /usr/local/bin/mango-session
 install -Dm755 "$REPO_DIR/desktop/bin/gta9p-close" /usr/local/bin/gta9p-close
 install -Dm755 "$REPO_DIR/desktop/bin/gta9p-brightness" /usr/local/bin/gta9p-brightness
+install -Dm755 "$REPO_DIR/desktop/bin/auratube-auth" /usr/local/bin/auratube-auth
+install -Dm644 "$REPO_DIR/desktop/auratube.svg" /usr/share/icons/hicolor/scalable/apps/auratube.svg
+install -Dm644 "$REPO_DIR/desktop/auratube.desktop" /usr/share/applications/auratube.desktop
 install -Dm644 "$REPO_DIR/desktop/udev/90-gta9p-backlight.rules" /etc/udev/rules.d/90-gta9p-backlight.rules
 mkdir -p /etc/modules-load.d
 echo "gta9p_dsi_bl" > /etc/modules-load.d/gta9p-backlight.conf
 install -Dm644 "$REPO_DIR/desktop/mango.desktop" /usr/local/share/wayland-sessions/mango.desktop
+
+if command -v cargo >/dev/null 2>&1 && [ -d "$REPO_DIR/apps/auratube" ]; then
+  echo "Building AuraTube (Rust + GTK4 + libmpv)..."
+  cargo build --release --manifest-path "$REPO_DIR/apps/auratube/Cargo.toml"
+  install -Dm755 "$REPO_DIR/apps/auratube/target/release/auratube" /usr/local/bin/auratube
+fi
 mkdir -p /usr/share/wayland-sessions
 cp /usr/local/share/wayland-sessions/mango.desktop /usr/share/wayland-sessions/mango.desktop
 

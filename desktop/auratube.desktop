@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=AuraTube
+Comment=Lightweight native Rust YouTube player for Galaxy Tab A9+
+Exec=/usr/local/bin/auratube
+Icon=auratube
+Terminal=false
+Categories=AudioVideo;Video;Player;
+StartupNotify=false

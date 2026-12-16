@@ -1,0 +1,305 @@
+window,
+.aura-root {
+  background-color: #0c0d11;
+  color: #f4f3ef;
+  font-family: "Noto Kufi Arabic", "DejaVu Sans", sans-serif;
+}
+
+/* Left Floating Vertical Dock */
+.aura-dock {
+  background-color: #151720;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 22px;
+  padding: 12px 8px;
+  margin: 12px 0 12px 12px;
+}
+
+.aura-brand {
+  background: linear-gradient(135deg, #ff6b4a, #f59e0b);
+  color: #0c0d11;
+  font-size: 20px;
+  font-weight: 800;
+  border-radius: 16px;
+  min-width: 52px;
+  min-height: 52px;
+}
+
+.dock-btn {
+  background-image: none;
+  background-color: transparent;
+  color: #9ca3af;
+  border-radius: 16px;
+  padding: 8px 4px;
+  min-height: 54px;
+  min-width: 64px;
+  border: none;
+  box-shadow: none;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dock-btn:hover {
+  background-color: #1c1f2b;
+  color: #f4f3ef;
+}
+
+.dock-btn-active {
+  background: linear-gradient(135deg, #ff6b4a, #f59e0b);
+  color: #0c0d11;
+  font-weight: 700;
+}
+
+.dock-btn-active:hover {
+  background: linear-gradient(135deg, #ff7a5c, #f7ab22);
+  color: #0c0d11;
+}
+
+.dock-icon {
+  font-size: 18px;
+}
+
+.dock-label {
+  font-size: 11px;
+}
+
+.account-pill {
+  background-image: none;
+  background-color: #1c1f2b;
+  color: #f4f3ef;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 16px;
+  padding: 8px 6px;
+  min-height: 46px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.account-pill-signed {
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fbbf24;
+}
+
+.thermal-pill {
+  background-image: none;
+  background-color: #1c1f2b;
+  border-radius: 14px;
+  padding: 8px 6px;
+  min-height: 42px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  color: #34d399;
+}
+
+.thermal-warm {
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fbbf24;
+}
+
+.thermal-hot {
+  border-color: rgba(251, 113, 133, 0.55);
+  color: #fb7185;
+}
+
+/* Browse Header & Search */
+.browse-header {
+  padding: 12px 16px 6px 12px;
+}
+
+.aura-search {
+  background-color: #151720;
+  color: #f4f3ef;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 24px;
+  padding: 8px 16px;
+  min-height: 46px;
+  font-size: 15px;
+}
+
+.aura-search:focus-within {
+  border-color: #ff6b4a;
+}
+
+.pill-btn {
+  background-image: none;
+  background-color: #1c1f2b;
+  color: #f4f3ef;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 22px;
+  padding: 8px 18px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.pill-btn:hover {
+  background-color: #252938;
+}
+
+.pill-btn-primary {
+  background: linear-gradient(135deg, #ff6b4a, #f59e0b);
+  color: #0c0d11;
+  border: none;
+  font-weight: 700;
+}
+
+.chip-btn {
+  background-image: none;
+  background-color: #151720;
+  color: #cbd5e1;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 18px;
+  padding: 6px 16px;
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.chip-btn-active {
+  background: linear-gradient(135deg, #ff6b4a, #f59e0b);
+  color: #0c0d11;
+  border: none;
+  font-weight: 700;
+}
+
+/* Video Cards */
+.video-card {
+  background-image: none;
+  background-color: #151720;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 18px;
+  padding: 10px;
+}
+
+.video-card:hover {
+  background-color: #1c1f2b;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.thumb-frame {
+  border-radius: 14px;
+  background-color: #0f1016;
+}
+
+.duration-badge {
+  background-color: rgba(12, 13, 17, 0.85);
+  color: #f4f3ef;
+  border-radius: 8px;
+  padding: 3px 8px;
+  margin: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.watched-bar trough {
+  min-height: 4px;
+  background-color: rgba(255, 255, 255, 0.14);
+  border-radius: 2px;
+}
+
+.watched-bar progress {
+  min-height: 4px;
+  background: linear-gradient(90deg, #ff6b4a, #f59e0b);
+  border-radius: 2px;
+}
+
+.card-title {
+  color: #f4f3ef;
+  font-size: 14px;
+  font-weight: 700;
+  margin-top: 6px;
+}
+
+.card-meta {
+  color: #9ca3af;
+  font-size: 12px;
+}
+
+/* Theatre Player */
+.player-stage {
+  background-color: #000000;
+  border-radius: 18px;
+  margin: 12px 0 12px 12px;
+}
+
+.hud-bar {
+  background-color: rgba(12, 13, 17, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 20px;
+  padding: 8px 14px;
+  margin: 14px;
+}
+
+.hud-btn {
+  background-image: none;
+  background-color: rgba(28, 31, 43, 0.90);
+  color: #f4f3ef;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 16px;
+  min-height: 44px;
+  min-width: 48px;
+  padding: 6px 14px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.hud-play-btn {
+  background: linear-gradient(135deg, #ff6b4a, #f59e0b);
+  color: #0c0d11;
+  border-radius: 36px;
+  min-width: 72px;
+  min-height: 72px;
+  font-size: 26px;
+  font-weight: 800;
+  border: none;
+}
+
+.hud-seek-btn {
+  background-image: none;
+  background-color: rgba(12, 13, 17, 0.76);
+  color: #f4f3ef;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 30px;
+  min-width: 60px;
+  min-height: 60px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.hud-scale trough {
+  min-height: 10px;
+  border-radius: 5px;
+  background-color: rgba(255, 255, 255, 0.22);
+}
+
+.hud-scale highlight {
+  background: linear-gradient(90deg, #ff6b4a, #f59e0b);
+  border-radius: 5px;
+}
+
+.hud-scale slider {
+  min-width: 22px;
+  min-height: 22px;
+  border-radius: 11px;
+  background-color: #f4f3ef;
+}
+
+.player-drawer {
+  background-color: #151720;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 20px;
+  padding: 14px;
+  margin: 12px;
+}
+
+.upnext-row {
+  background-image: none;
+  background-color: #1c1f2b;
+  border-radius: 14px;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.upnext-row:hover {
+  border-color: rgba(245, 158, 11, 0.4);
+}

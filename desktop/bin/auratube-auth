@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""On-demand Google Account sign-in helper for AuraTube.
+Uses GTK3 + WebKit2GTK 4.1 to sign into Google/YouTube, exports Netscape cookies
+to ~/.config/auratube/cookies.txt (chmod 0600), and exits immediately so 0 MB
+WebKit RAM remains in background.
+"""
+import os
+import sys
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("WebKit2", "4.1")
+from gi.repository import Gtk, WebKit2, GLib  # noqa: E402
+
+CFG_DIR = os.path.expanduser("~/.config/auratube")
+WEBKIT_DIR = os.path.join(CFG_DIR, "webkit-data")
+COOKIES_FILE = os.path.join(CFG_DIR, "cookies.txt")
+LEGACY_WEBKIT = os.path.expanduser("~/.config/gta9p-yt/webkit-data")
+LOGIN_URL = "https://accounts.google.com/ServiceLogin?service=youtube"
+
+
+def export_cookies(cookie_mgr, callback=None):
+    def on_saved(_mgr, res):
+        try:
+            cookie_mgr.get_cookies_finish(res)
+        except Exception:
+            pass
+        if callback:
+            callback()
+
+    os.makedirs(CFG_DIR, exist_ok=True)
+    cookie_mgr.set_persistent_storage(
+        COOKIES_FILE, WebKit2.CookiePersistentStorage.TEXT
+    )
+    if os.path.exists(COOKIES_FILE):
+        os.chmod(COOKIES_FILE, 0o600)
+    if callback:
+        GLib.timeout_add(350, lambda: (callback(), False)[1])
+
+
+def has_sapisid():
+    if not os.path.exists(COOKIES_FILE):
+        return False
+    try:
+        with open(COOKIES_FILE, "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if line.startswith("#") or not line.strip():
+                    continue
+                parts = line.rstrip("\r\n").split("\t")
+                if len(parts) >= 7 and "youtube.com" in parts[0]:
+                    if parts[5] in ("SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID"):
+                        return True
+    except OSError:
+        pass
+    return False
+
+
+def main():
+    os.makedirs(CFG_DIR, exist_ok=True)
+    if not os.path.exists(WEBKIT_DIR) and os.path.exists(LEGACY_WEBKIT):
+        try:
+            os.system(f"cp -a '{LEGACY_WEBKIT}' '{WEBKIT_DIR}'")
+        except Exception:
+            pass
+    os.makedirs(WEBKIT_DIR, exist_ok=True)
+
+    dm = WebKit2.WebsiteDataManager(
+        base_data_directory=WEBKIT_DIR,
+        base_cache_directory=os.path.join(WEBKIT_DIR, "cache"),
+    )
+    ctx = WebKit2.WebContext.new_with_website_data_manager(dm)
+    cm = dm.get_cookie_manager()
+    cm.set_persistent_storage(COOKIES_FILE, WebKit2.CookiePersistentStorage.TEXT)
+
+    win = Gtk.Window(title="AuraTube — Google Sign In")
+    win.set_default_size(980, 680)
+
+    vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+    win.add(vbox)
+
+    bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+    bar.set_margin_start(12)
+    bar.set_margin_end(12)
+    bar.set_margin_top(8)
+    bar.set_margin_bottom(8)
+
+    lbl = Gtk.Label(label="Sign in to Google, then tap Save & Close")
+    lbl.set_halign(Gtk.Align.START)
+    lbl.set_hexpand(True)
+    bar.pack_start(lbl, True, True, 0)
+
+    save_btn = Gtk.Button(label="Save & Close")
+    save_btn.set_size_request(140, 42)
+    bar.pack_end(save_btn, False, False, 0)
+    vbox.pack_start(bar, False, False, 0)
+
+    webview = WebKit2.WebView.new_with_context(ctx)
+    webview.load_uri(LOGIN_URL)
+    vbox.pack_start(webview, True, True, 0)
+
+    done = {"flag": False}
+
+    def finish(*_args):
+        if done["flag"]:
+            return
+        done["flag"] = True
+        if os.path.exists(COOKIES_FILE):
+            os.chmod(COOKIES_FILE, 0o600)
+        Gtk.main_quit()
+
+    def on_load_changed(_wv, event):
+        if event == WebKit2.LoadEvent.FINISHED:
+            uri = webview.get_uri() or ""
+            if "youtube.com" in uri and "accounts.google" not in uri:
+                def check():
+                    if os.path.exists(COOKIES_FILE):
+                        os.chmod(COOKIES_FILE, 0o600)
+                    if has_sapisid():
+                        lbl.set_text("Signed in! Saving cookies...")
+                        GLib.timeout_add(600, lambda: (finish(), False)[1])
+                    return False
+                GLib.timeout_add(500, check)
+
+    save_btn.connect("clicked", finish)
+    win.connect("destroy", finish)
+    webview.connect("load-changed", on_load_changed)
+
+    win.show_all()
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
