@@ -98,6 +98,7 @@ struct AppState {
     ui_tx: mpsc::Sender<UiEvent>,
     cool_mode: Cell<bool>,
     fullscreen: Cell<bool>,
+    drawer_open: Cell<bool>,
     hud_visible: Cell<bool>,
     hud_gen: Cell<u64>,
     sleep_end: Cell<Option<Instant>>,
@@ -178,6 +179,7 @@ pub fn build_ui(app: &Application, initial_play: Option<String>, start_fullscree
         ui_tx: ui_tx.clone(),
         cool_mode: Cell::new(true),
         fullscreen: Cell::new(false),
+        drawer_open: Cell::new(true),
         hud_visible: Cell::new(true),
         hud_gen: Cell::new(0),
         sleep_end: Cell::new(None),
@@ -384,6 +386,7 @@ pub fn build_ui(app: &Application, initial_play: Option<String>, start_fullscree
     stage_overlay.add_css_class("player-stage");
     stage_overlay.set_hexpand(true);
     stage_overlay.set_vexpand(true);
+    stage_overlay.set_size_request(640, -1);
 
     let gl_area = GLArea::new();
     gl_area.set_allowed_apis(gdk4::GLAPI::GLES);
@@ -461,6 +464,8 @@ pub fn build_ui(app: &Application, initial_play: Option<String>, start_fullscree
     hud_sleep_lbl.add_css_class("sleep-pill");
     hud_sleep_lbl.add_css_class("sleep-pill-active");
     hud_sleep_lbl.set_visible(false);
+    let drawer_btn = Button::with_label("❯");
+    drawer_btn.add_css_class("hud-btn");
     let fs_btn = Button::with_label("⛶");
     fs_btn.add_css_class("hud-btn");
 
@@ -470,6 +475,7 @@ pub fn build_ui(app: &Application, initial_play: Option<String>, start_fullscree
     hud_top.append(&speed_btn);
     hud_top.append(&hud_sleep_lbl);
     hud_top.append(&hud_thermal_lbl);
+    hud_top.append(&drawer_btn);
     hud_top.append(&fs_btn);
 
     let hud_center = GtkBox::new(Orientation::Horizontal, 24);
@@ -502,58 +508,46 @@ pub fn build_ui(app: &Application, initial_play: Option<String>, start_fullscree
     hud_box.append(&hud_bottom);
     stage_overlay.add_overlay(&hud_box);
 
-    let tap = GestureClick::new();
-    tap.connect_released(clone!(
-        #[strong]
-        state,
-        #[weak]
-        hud_box,
-        move |_, _, _, _| {
-            let next_gen = state.hud_gen.get().wrapping_add(1);
-            state.hud_gen.set(next_gen);
-            let show = !state.hud_visible.get();
-            state.hud_visible.set(show);
-            hud_box.set_visible(show);
-            if show && state.fullscreen.get() {
-                let st_c = Rc::clone(&state);
-                let hb = hud_box.clone();
-                glib::timeout_add_local_once(Duration::from_secs(3), move || {
-                    if st_c.hud_gen.get() == next_gen && st_c.fullscreen.get() {
-                        st_c.hud_visible.set(false);
-                        hb.set_visible(false);
-                    }
-                });
-            }
-        }
-    ));
-    gl_area.add_controller(tap);
-
     player_root.append(&stage_overlay);
 
     // Right Drawer (Info + Like/Sub + Up Next)
     let drawer = GtkBox::new(Orientation::Vertical, 10);
     drawer.add_css_class("player-drawer");
-    drawer.set_width_request(330);
+    drawer.set_width_request(290);
     drawer.set_hexpand(false);
+    drawer.set_halign(Align::End);
 
     let drawer_title = Label::new(Some(""));
     drawer_title.add_css_class("card-title");
     drawer_title.set_wrap(true);
-    drawer_title.set_halign(Align::Start);
+    drawer_title.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
+    drawer_title.set_lines(3);
+    drawer_title.set_width_chars(1);
+    drawer_title.set_max_width_chars(24);
+    drawer_title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    drawer_title.set_halign(Align::Fill);
     drawer_title.set_xalign(0.0);
 
     let drawer_meta = Label::new(Some(""));
     drawer_meta.add_css_class("card-meta");
     drawer_meta.set_wrap(true);
-    drawer_meta.set_halign(Align::Start);
+    drawer_meta.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
+    drawer_meta.set_lines(2);
+    drawer_meta.set_width_chars(1);
+    drawer_meta.set_max_width_chars(26);
+    drawer_meta.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    drawer_meta.set_halign(Align::Fill);
     drawer_meta.set_xalign(0.0);
 
     let action_row = GtkBox::new(Orientation::Horizontal, 8);
+    action_row.set_homogeneous(true);
     let like_btn = Button::with_label("♥ Like");
     like_btn.add_css_class("pill-btn");
+    like_btn.add_css_class("drawer-action-btn");
     like_btn.set_hexpand(true);
     let sub_btn = Button::with_label("+ Subscribe");
     sub_btn.add_css_class("pill-btn");
+    sub_btn.add_css_class("drawer-action-btn");
     sub_btn.set_hexpand(true);
     action_row.append(&like_btn);
     action_row.append(&sub_btn);
@@ -563,6 +557,8 @@ pub fn build_ui(app: &Application, initial_play: Option<String>, start_fullscree
     upnext_hdr.set_halign(Align::Start);
 
     let upnext_scroll = ScrolledWindow::new();
+    upnext_scroll.set_hscrollbar_policy(gtk4::PolicyType::External);
+    upnext_scroll.set_propagate_natural_width(false);
     upnext_scroll.set_vexpand(true);
     let upnext_list = GtkBox::new(Orientation::Vertical, 8);
     upnext_scroll.set_child(Some(&upnext_list));
@@ -575,6 +571,69 @@ pub fn build_ui(app: &Application, initial_play: Option<String>, start_fullscree
 
     player_root.append(&drawer);
     stack.add_named(&player_root, Some("player"));
+
+    let schedule_hud_autohide: Rc<dyn Fn()> = {
+        let st = Rc::clone(&state);
+        let hb = hud_box.clone();
+        let stack_w = stack.clone();
+        Rc::new(move || {
+            let g = st.hud_gen.get().wrapping_add(1);
+            st.hud_gen.set(g);
+            let st_c = Rc::clone(&st);
+            let hb_c = hb.clone();
+            let stack_c = stack_w.clone();
+            glib::timeout_add_local_once(Duration::from_secs(3), move || {
+                if st_c.hud_gen.get() == g
+                    && stack_c.visible_child_name().as_deref() == Some("player")
+                    && !st_c.mpv.is_paused()
+                    && !st_c.scrubbing.get()
+                {
+                    st_c.hud_visible.set(false);
+                    hb_c.set_visible(false);
+                }
+            });
+        })
+    };
+
+    let tap = GestureClick::new();
+    tap.set_button(1);
+    tap.connect_released(clone!(
+        #[strong]
+        state,
+        #[strong]
+        schedule_hud_autohide,
+        #[weak]
+        stage_overlay,
+        #[weak]
+        hud_box,
+        #[weak]
+        hud_top,
+        #[weak]
+        hud_bottom,
+        move |_, _, x, y| {
+            if state.hud_visible.get() {
+                if let Some(picked) = stage_overlay.pick(x, y, gtk4::PickFlags::DEFAULT) {
+                    if is_hud_control(
+                        &picked,
+                        hud_top.upcast_ref::<gtk4::Widget>(),
+                        hud_bottom.upcast_ref::<gtk4::Widget>(),
+                    ) {
+                        schedule_hud_autohide();
+                        return;
+                    }
+                }
+                let g = state.hud_gen.get().wrapping_add(1);
+                state.hud_gen.set(g);
+                state.hud_visible.set(false);
+                hud_box.set_visible(false);
+            } else {
+                state.hud_visible.set(true);
+                hud_box.set_visible(true);
+                schedule_hud_autohide();
+            }
+        }
+    ));
+    stage_overlay.add_controller(tap);
 
     // === CORE UI ACTIONS ===
     let refresh_account_ui: Rc<dyn Fn()> = {
@@ -602,6 +661,7 @@ pub fn build_ui(app: &Application, initial_play: Option<String>, start_fullscree
         let u_list = upnext_list.clone();
         let l_btn = like_btn.clone();
         let s_btn = sub_btn.clone();
+        let hb = hud_box.clone();
 
         let pv: Rc<dyn Fn(VideoItem)> = Rc::new(move |item: VideoItem| {
             let vid = item.video_id.clone();
@@ -613,6 +673,8 @@ pub fn build_ui(app: &Application, initial_play: Option<String>, start_fullscree
             l_btn.remove_css_class("pill-btn-primary");
             s_btn.set_label("+ Subscribe");
             s_btn.remove_css_class("pill-btn-primary");
+            st.hud_visible.set(true);
+            hb.set_visible(true);
 
             h_title.set_text(&item.title);
             d_title.set_text(&item.title);
@@ -817,6 +879,7 @@ pub fn build_ui(app: &Application, initial_play: Option<String>, start_fullscree
         let s_btn = sub_btn.clone();
         let ra_ui = Rc::clone(&refresh_account_ui);
         let ft_feed = Rc::clone(&fetch_tab_feed);
+        let sched_hud = Rc::clone(&schedule_hud_autohide);
 
         glib::timeout_add_local(Duration::from_millis(20), move || {
             while let Ok(ev) = ui_rx.try_recv() {
@@ -895,6 +958,7 @@ pub fn build_ui(app: &Application, initial_play: Option<String>, start_fullscree
                                 st.mpv.load_stream(&quals[idx], 0.0);
                                 st.quality_idx.set(idx);
                                 *st.qualities.borrow_mut() = quals;
+                                sched_hud();
                             }
                             Ok(_) => {
                                 h_title.set_text("No playable stream found");
@@ -926,7 +990,7 @@ pub fn build_ui(app: &Application, initial_play: Option<String>, start_fullscree
                             row_btn.add_css_class("upnext-row");
                             let rbox = GtkBox::new(Orientation::Horizontal, 8);
                             let pic = Picture::new();
-                            pic.set_size_request(116, 66);
+                            pic.set_size_request(96, 54);
                             pic.set_content_fit(ContentFit::Cover);
                             pic.add_css_class("thumb-frame");
                             if let Some(tex) = st.thumb_cache.borrow().get(&rel.thumb_url) {
@@ -939,16 +1003,20 @@ pub fn build_ui(app: &Application, initial_play: Option<String>, start_fullscree
                                 });
                             }
                             let tbox = GtkBox::new(Orientation::Vertical, 2);
+                            tbox.set_hexpand(true);
                             let tl = Label::new(Some(&rel.title));
                             tl.add_css_class("card-title");
-                            tl.set_lines(2);
-                            tl.set_max_width_chars(24);
+                            tl.set_width_chars(1);
+                            tl.set_max_width_chars(16);
                             tl.set_wrap(true);
+                            tl.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
+                            tl.set_lines(2);
                             tl.set_xalign(0.0);
                             tl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
                             let ml = Label::new(Some(&format!("{} • {}", rel.channel, rel.duration)));
                             ml.add_css_class("card-meta");
-                            ml.set_max_width_chars(24);
+                            ml.set_width_chars(1);
+                            ml.set_max_width_chars(18);
                             ml.set_xalign(0.0);
                             ml.set_ellipsize(gtk4::pango::EllipsizeMode::End);
                             tbox.append(&tl);
@@ -1151,39 +1219,45 @@ pub fn build_ui(app: &Application, initial_play: Option<String>, start_fullscree
         let dk = dock.clone();
         let dr = drawer.clone();
         let so = stage_overlay.clone();
+        let db = drawer_btn.clone();
         let fb = fs_btn.clone();
         let hb = hud_box.clone();
+        let sched_hud = Rc::clone(&schedule_hud_autohide);
         Rc::new(move |fs: bool| {
             st.fullscreen.set(fs);
             if fs {
                 w.fullscreen();
                 so.add_css_class("player-stage-fs");
                 fb.set_label("↙");
-                let g = st.hud_gen.get().wrapping_add(1);
-                st.hud_gen.set(g);
-                st.hud_visible.set(true);
-                hb.set_visible(true);
-                let st_c = Rc::clone(&st);
-                let hb_c = hb.clone();
-                glib::timeout_add_local_once(Duration::from_secs(3), move || {
-                    if st_c.hud_gen.get() == g && st_c.fullscreen.get() {
-                        st_c.hud_visible.set(false);
-                        hb_c.set_visible(false);
-                    }
-                });
             } else {
                 w.unfullscreen();
                 so.remove_css_class("player-stage-fs");
                 fb.set_label("⛶");
-                let g = st.hud_gen.get().wrapping_add(1);
-                st.hud_gen.set(g);
-                st.hud_visible.set(true);
-                hb.set_visible(true);
             }
+            st.hud_visible.set(true);
+            hb.set_visible(true);
+            sched_hud();
             dk.set_visible(!fs);
-            dr.set_visible(!fs);
+            dr.set_visible(!fs && st.drawer_open.get());
+            db.set_visible(!fs);
         })
     };
+
+    drawer_btn.connect_clicked(clone!(
+        #[strong]
+        state,
+        #[strong]
+        schedule_hud_autohide,
+        #[weak]
+        drawer,
+        move |b| {
+            let next = !state.drawer_open.get();
+            state.drawer_open.set(next);
+            drawer.set_visible(next && !state.fullscreen.get());
+            b.set_label(if next { "❯" } else { "❮" });
+            schedule_hud_autohide();
+        }
+    ));
 
     back_btn.connect_clicked(clone!(
         #[strong]
@@ -1202,31 +1276,42 @@ pub fn build_ui(app: &Application, initial_play: Option<String>, start_fullscree
     play_pause_btn.connect_clicked(clone!(
         #[strong]
         state,
+        #[strong]
+        schedule_hud_autohide,
         move |b| {
             state.mpv.toggle_pause();
             b.set_label(if state.mpv.is_paused() { "▶" } else { "❚❚" });
+            schedule_hud_autohide();
         }
     ));
 
     rew_btn.connect_clicked(clone!(
         #[strong]
         state,
+        #[strong]
+        schedule_hud_autohide,
         move |_| {
             state.mpv.seek_relative(-10.0);
+            schedule_hud_autohide();
         }
     ));
 
     fwd_btn.connect_clicked(clone!(
         #[strong]
         state,
+        #[strong]
+        schedule_hud_autohide,
         move |_| {
             state.mpv.seek_relative(10.0);
+            schedule_hud_autohide();
         }
     ));
 
     quality_btn.connect_clicked(clone!(
         #[strong]
         state,
+        #[strong]
+        schedule_hud_autohide,
         move |b| {
             let quals = state.qualities.borrow();
             if quals.len() <= 1 {
@@ -1237,12 +1322,15 @@ pub fn build_ui(app: &Application, initial_play: Option<String>, start_fullscree
             let pos = state.mpv.time_pos();
             b.set_label(&quals[next].label);
             state.mpv.load_stream(&quals[next], pos);
+            schedule_hud_autohide();
         }
     ));
 
     speed_btn.connect_clicked(clone!(
         #[strong]
         state,
+        #[strong]
+        schedule_hud_autohide,
         move |b| {
             let speeds = [1.0, 1.25, 1.5, 2.0, 0.75];
             let next = (state.speed_idx.get() + 1) % speeds.len();
@@ -1250,6 +1338,7 @@ pub fn build_ui(app: &Application, initial_play: Option<String>, start_fullscree
             let sp = speeds[next];
             state.mpv.set_speed(sp);
             b.set_label(&format!("{sp:.2}x"));
+            schedule_hud_autohide();
         }
     ));
 
@@ -1327,12 +1416,17 @@ pub fn build_ui(app: &Application, initial_play: Option<String>, start_fullscree
     seek_scale.connect_change_value(clone!(
         #[strong]
         state,
+        #[strong]
+        schedule_hud_autohide,
         move |_, _, val| {
             state.scrubbing.set(true);
             state.mpv.seek_absolute(val);
+            schedule_hud_autohide();
             let st_c = Rc::clone(&state);
+            let sched_c = Rc::clone(&schedule_hud_autohide);
             glib::timeout_add_local_once(Duration::from_millis(300), move || {
                 st_c.scrubbing.set(false);
+                sched_c();
             });
             glib::Propagation::Proceed
         }
@@ -1540,6 +1634,21 @@ fn decode_texture(bytes: &[u8]) -> Option<Texture> {
             None
         }
     }
+}
+
+fn is_hud_control(
+    start: &gtk4::Widget,
+    hud_top: &gtk4::Widget,
+    hud_bottom: &gtk4::Widget,
+) -> bool {
+    let mut cur = Some(start.clone());
+    while let Some(w) = cur {
+        if &w == hud_top || &w == hud_bottom || w.is::<Button>() || w.is::<Scale>() {
+            return true;
+        }
+        cur = w.parent();
+    }
+    false
 }
 
 fn fmt_time(sec: f64) -> String {

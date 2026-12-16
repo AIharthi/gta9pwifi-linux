@@ -153,6 +153,12 @@ window,
   background-color: #252938;
 }
 
+.drawer-action-btn {
+  padding: 6px 10px;
+  min-height: 38px;
+  font-size: 13px;
+}
+
 .pill-btn-primary {
   background: linear-gradient(135deg, #ff6b4a, #f59e0b);
   color: #0c0d11;
@@ -310,8 +316,8 @@ window,
   background-color: #151720;
   border: 1px solid rgba(255, 255, 255, 0.07);
   border-radius: 20px;
-  padding: 14px;
-  margin: 12px;
+  padding: 12px;
+  margin: 12px 12px 12px 10px;
 }
 
 .upnext-row {
