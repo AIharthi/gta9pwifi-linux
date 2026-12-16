@@ -84,8 +84,8 @@ cp "$DTB_OUT" "$OUT_DIR/sm6375-samsung-gta9pwifi.dtb"
 echo "Installing in-tree modules to $OUT_DIR/modules..."
 make "${MAKE_ARGS[@]}" INSTALL_MOD_PATH="$OUT_DIR/modules" modules_install
 
-echo "Building out-of-tree drivers (chipone_tddi, fs1958, cw2217_battery)..."
-for drv in chipone_tddi fs1958 cw2217_battery; do
+echo "Building out-of-tree drivers (chipone_tddi, fs1958, cw2217_battery, gta9p_dsi_bl)..."
+for drv in chipone_tddi fs1958 cw2217_battery gta9p_dsi_bl; do
   DRV_WORK="$WORK_DIR/oot-$drv"
   rm -rf "$DRV_WORK"
   cp -r "$REPO_DIR/kernel/drivers/$drv" "$DRV_WORK"

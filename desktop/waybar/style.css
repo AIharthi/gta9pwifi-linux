@@ -12,7 +12,7 @@ window#waybar {
 }
 
 #custom-apps, #custom-overview, #custom-close,
-#custom-osk, #custom-brightness, #pulseaudio, #battery, #network, #clock, #custom-power {
+#custom-osk, #backlight, #pulseaudio, #battery, #network, #clock, #custom-power {
   background-color: #313244;
   color: #cdd6f4;
   min-width: 38px;
@@ -20,7 +20,7 @@ window#waybar {
   margin: 4px 2px;
 }
 
-#clock, #pulseaudio, #battery, #custom-brightness {
+#clock, #pulseaudio, #battery, #backlight {
   font-size: 16px;
   font-weight: 600;
 }
