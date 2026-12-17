@@ -1,21 +1,69 @@
 use crate::cookies::CookieStore;
 use serde_json::{json, Value};
 use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const WEB_CLIENT_NAME: &str = "WEB";
 const WEB_CLIENT_VERSION: &str = "2.20261201.01.00";
 const WEB_UA: &str = "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
 
-const IOS_CLIENT_NAME: &str = "IOS";
-const IOS_CLIENT_VERSION: &str = "20.10.4";
-const IOS_UA: &str = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
-
-const VR_CLIENT_NAME: &str = "ANDROID_VR";
-const VR_CLIENT_VERSION: &str = "1.60.19";
-const VR_UA: &str = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
-
 const SAFARI_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15";
+
+struct PlayerClientSpec<'a> {
+    client_name: &'a str,
+    client_id: &'a str,
+    client_version: &'a str,
+    user_agent: &'a str,
+    device_make: Option<&'a str>,
+    device_model: Option<&'a str>,
+    os_name: Option<&'a str>,
+    os_version: Option<&'a str>,
+}
+
+const IOS_PRODUCER_SPEC: PlayerClientSpec<'static> = PlayerClientSpec {
+    client_name: "IOS_PRODUCER",
+    client_id: "92",
+    client_version: "0.147.945",
+    user_agent: "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+    device_make: Some("Apple"),
+    device_model: Some("iPhone16,2"),
+    os_name: Some("iPhone"),
+    os_version: Some("18.3.2.22D82"),
+};
+
+const VISIONOS_SPEC: PlayerClientSpec<'static> = PlayerClientSpec {
+    client_name: "VISIONOS",
+    client_id: "101",
+    client_version: "1.02",
+    user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+    device_make: Some("Apple"),
+    device_model: Some("RealityDevice17,1"),
+    os_name: Some("visionOS"),
+    os_version: Some("26.5.23O471"),
+};
+
+const IOS_FALLBACK_SPEC: PlayerClientSpec<'static> = PlayerClientSpec {
+    client_name: "IOS",
+    client_id: "5",
+    client_version: "21.26.4",
+    user_agent: "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+    device_make: Some("Apple"),
+    device_model: Some("iPhone16,2"),
+    os_name: Some("iPhone"),
+    os_version: Some("18.3.2.22D82"),
+};
+
+const WEB_SAFARI_SPEC: PlayerClientSpec<'static> = PlayerClientSpec {
+    client_name: WEB_CLIENT_NAME,
+    client_id: "1",
+    client_version: WEB_CLIENT_VERSION,
+    user_agent: SAFARI_UA,
+    device_make: None,
+    device_model: None,
+    os_name: None,
+    os_version: None,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FeedTab {
@@ -78,6 +126,7 @@ pub struct VideoDetails {
 #[derive(Clone)]
 pub struct InnerTubeClient {
     agent: ureq::Agent,
+    visitor_data: Arc<Mutex<Option<String>>>,
 }
 
 impl InnerTubeClient {
@@ -86,7 +135,31 @@ impl InnerTubeClient {
             .timeout_connect(Duration::from_secs(8))
             .timeout_read(Duration::from_secs(12))
             .build();
-        Self { agent }
+        Self {
+            agent,
+            visitor_data: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    fn fetch_visitor_data(&self) -> Option<String> {
+        if let Some(cached) = self.visitor_data.lock().unwrap().clone() {
+            return Some(cached);
+        }
+        let resp = self
+            .agent
+            .get("https://www.youtube.com/sw.js_data")
+            .set("User-Agent", WEB_UA)
+            .call()
+            .ok()?;
+        let body = resp.into_string().ok()?;
+        let trimmed = body.strip_prefix(")]}'").unwrap_or(&body).trim();
+        let val: Value = serde_json::from_str(trimmed).ok()?;
+        let vd = val
+            .pointer("/0/2/0/0/13")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())?;
+        *self.visitor_data.lock().unwrap() = Some(vd.clone());
+        Some(vd)
     }
 
     pub fn http_get_bytes(&self, url: &str) -> Result<Vec<u8>, String> {
@@ -354,24 +427,15 @@ impl InnerTubeClient {
         video_id: &str,
         cookies: &CookieStore,
     ) -> Result<Vec<StreamQuality>, String> {
-        if let Ok(q) = self.try_player_client(video_id, IOS_CLIENT_NAME, IOS_CLIENT_VERSION, IOS_UA, None) {
-            if !q.is_empty() {
-                return Ok(q);
-            }
-        }
-        if let Ok(q) = self.try_player_client(video_id, VR_CLIENT_NAME, VR_CLIENT_VERSION, VR_UA, None) {
-            if !q.is_empty() {
-                return Ok(q);
+        for spec in [&IOS_PRODUCER_SPEC, &VISIONOS_SPEC, &IOS_FALLBACK_SPEC] {
+            if let Ok(q) = self.try_player_client(video_id, spec, None) {
+                if !q.is_empty() {
+                    return Ok(q);
+                }
             }
         }
         if cookies.is_signed_in() {
-            if let Ok(q) = self.try_player_client(
-                video_id,
-                WEB_CLIENT_NAME,
-                WEB_CLIENT_VERSION,
-                SAFARI_UA,
-                Some(cookies),
-            ) {
+            if let Ok(q) = self.try_player_client(video_id, &WEB_SAFARI_SPEC, Some(cookies)) {
                 if !q.is_empty() {
                     return Ok(q);
                 }
@@ -383,16 +447,27 @@ impl InnerTubeClient {
     fn try_player_client(
         &self,
         video_id: &str,
-        client_name: &str,
-        client_version: &str,
-        ua: &str,
+        spec: &PlayerClientSpec<'_>,
         cookies: Option<&CookieStore>,
     ) -> Result<Vec<StreamQuality>, String> {
+        let ua = spec.user_agent;
+        let vd = if cookies.is_none() {
+            self.fetch_visitor_data()
+        } else {
+            None
+        };
+
         let mut req = self
             .agent
             .post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
             .set("Content-Type", "application/json")
-            .set("User-Agent", ua);
+            .set("User-Agent", ua)
+            .set("X-YouTube-Client-Name", spec.client_id)
+            .set("X-YouTube-Client-Version", spec.client_version);
+
+        if let Some(ref v) = vd {
+            req = req.set("X-Goog-Visitor-Id", v);
+        }
 
         if let Some(ck_store) = cookies {
             req = req
@@ -406,21 +481,37 @@ impl InnerTubeClient {
             }
         }
 
+        let mut client_obj = serde_json::Map::new();
+        client_obj.insert("clientName".to_string(), json!(spec.client_name));
+        client_obj.insert("clientVersion".to_string(), json!(spec.client_version));
+        client_obj.insert("hl".to_string(), json!("en"));
+        client_obj.insert("gl".to_string(), json!("US"));
+        if let Some(make) = spec.device_make {
+            client_obj.insert("deviceMake".to_string(), json!(make));
+        }
+        if let Some(model) = spec.device_model {
+            client_obj.insert("deviceModel".to_string(), json!(model));
+        }
+        if let Some(os) = spec.os_name {
+            client_obj.insert("osName".to_string(), json!(os));
+        }
+        if let Some(os_ver) = spec.os_version {
+            client_obj.insert("osVersion".to_string(), json!(os_ver));
+        }
+        if let Some(ref v) = vd {
+            client_obj.insert("visitorData".to_string(), json!(v));
+        }
+
         let resp = req
             .send_json(json!({
                 "context": {
-                    "client": {
-                        "clientName": client_name,
-                        "clientVersion": client_version,
-                        "hl": "en",
-                        "gl": "US"
-                    }
+                    "client": Value::Object(client_obj)
                 },
                 "videoId": video_id,
                 "contentCheckOk": true,
                 "racyCheckOk": true
             }))
-            .map_err(|e| format!("player {client_name}: {e}"))?;
+            .map_err(|e| format!("player {}: {e}", spec.client_name))?;
 
         let val: Value = resp.into_json().map_err(|e| format!("json: {e}"))?;
         let status = val
@@ -432,7 +523,7 @@ impl InnerTubeClient {
                 .pointer("/playabilityStatus/reason")
                 .and_then(|v| v.as_str())
                 .unwrap_or(status);
-            return Err(format!("{client_name} status={status}: {reason}"));
+            return Err(format!("{} status={status}: {reason}", spec.client_name));
         }
 
         let sd = val

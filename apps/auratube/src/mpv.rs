@@ -184,6 +184,8 @@ impl MpvPlayer {
                 ("cache", "yes"),
                 ("demuxer-max-bytes", "20MiB"),
                 ("demuxer-max-back-bytes", "6MiB"),
+                ("network-timeout", "15"),
+                ("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5"),
                 ("audio-channels", "stereo"),
                 ("ao", "pipewire,pulse,alsa"),
                 ("ytdl", "no"),

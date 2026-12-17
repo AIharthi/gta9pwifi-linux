@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const CHUNK_SIZE: u64 = 512 * 1024; // 512 KiB bounded range (under YouTube's 1 MiB audio cap)
+const CHUNK_SIZE: u64 = 1024 * 1024; // 1 MiB bounded range for fast, stall-free CDN streaming
 
 #[derive(Clone)]
 pub struct ProxyEntry {
@@ -95,6 +95,31 @@ fn fetch_range(
         .call()
 }
 
+fn fetch_range_with_retry(
+    agent: &ureq::Agent,
+    url: &str,
+    ua: &str,
+    start: u64,
+    end: u64,
+) -> Result<ureq::Response, ureq::Error> {
+    let delays_ms = [200u64, 500];
+    let mut attempt = 0usize;
+    loop {
+        match fetch_range(agent, url, ua, start, end) {
+            Ok(r) => return Ok(r),
+            Err(ureq::Error::Status(code, resp)) if code == 403 || code == 416 => {
+                return Err(ureq::Error::Status(code, resp));
+            }
+            Err(e) if attempt < delays_ms.len() => {
+                let _ = e;
+                std::thread::sleep(Duration::from_millis(delays_ms[attempt]));
+                attempt += 1;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 fn handle_client(
     mut client: TcpStream,
     entries: Arc<Mutex<HashMap<u64, ProxyEntry>>>,
@@ -167,13 +192,13 @@ fn handle_client(
         first_end = first_end.min(clen - 1);
     }
 
-    let first_resp = match fetch_range(&agent, &entry.url, &entry.user_agent, req_start, first_end) {
+    let first_resp = match fetch_range_with_retry(&agent, &entry.url, &entry.user_agent, req_start, first_end) {
         Ok(r) => r,
         Err(ureq::Error::Status(code, _))
             if (code == 403 || code == 416) && first_end > req_start + 65535 =>
         {
             let fallback_end = (req_start + 65535).min(first_end);
-            match fetch_range(&agent, &entry.url, &entry.user_agent, req_start, fallback_end) {
+            match fetch_range_with_retry(&agent, &entry.url, &entry.user_agent, req_start, fallback_end) {
                 Ok(r) => r,
                 Err(e) => {
                     eprintln!("proxy upstream error: {e}");
@@ -234,6 +259,7 @@ fn handle_client(
     }
 
     let mut cur = req_start;
+    let mut stalled_retries = 0u32;
     let mut rdr = first_resp.into_reader();
     let mut buf = [0u8; 32768];
     loop {
@@ -244,20 +270,30 @@ fn handle_client(
                     return;
                 }
                 cur += n as u64;
+                stalled_retries = 0;
                 if cur > final_end {
                     return;
                 }
             }
-            Err(_) => return,
+            Err(e) => {
+                eprintln!("proxy first-chunk read interrupted at {cur}: {e}");
+                stalled_retries += 1;
+                break;
+            }
         }
     }
 
     while cur <= final_end {
         let end = (cur + CHUNK_SIZE - 1).min(final_end);
-        let Ok(resp) = fetch_range(&agent, &entry.url, &entry.user_agent, cur, end) else {
-            return;
+        let resp = match fetch_range_with_retry(&agent, &entry.url, &entry.user_agent, cur, end) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("proxy chunk fetch error at {cur}-{end}: {e}");
+                return;
+            }
         };
         let mut r = resp.into_reader();
+        let mut chunk_progressed = false;
         loop {
             match r.read(&mut buf) {
                 Ok(0) => break,
@@ -266,12 +302,25 @@ fn handle_client(
                         return;
                     }
                     cur += n as u64;
+                    chunk_progressed = true;
+                    stalled_retries = 0;
                     if cur > final_end {
                         return;
                     }
                 }
-                Err(_) => return,
+                Err(e) => {
+                    eprintln!("proxy chunk read interrupted at {cur}: {e}");
+                    break;
+                }
             }
+        }
+        if !chunk_progressed {
+            stalled_retries += 1;
+            if stalled_retries >= 5 {
+                eprintln!("proxy aborted after {stalled_retries} stalled retries at {cur}");
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(250));
         }
     }
 }
