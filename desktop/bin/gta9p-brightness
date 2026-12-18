@@ -4,7 +4,7 @@
 set -euo pipefail
 
 BL_DIR="/sys/class/backlight/gta9p-backlight"
-MIN_PCT=5
+MIN_PCT=1
 MAX_PCT=100
 
 if [ ! -d "$BL_DIR" ]; then
@@ -44,12 +44,12 @@ case "${1:-get}" in
     apply_pct $((cur - 10))
     ;;
   menu)
-    choice="$(printf '100%%\n85%%\n70%%\n55%%\n40%%\n25%%\n10%%\n' | fuzzel --dmenu --prompt 'Brightness: ' --lines 7 --width 16)" || exit 0
+    choice="$(printf '100%%\n85%%\n70%%\n55%%\n40%%\n25%%\n10%%\n5%%\n1%%\n' | fuzzel --dmenu --prompt 'Brightness: ' --lines 9 --width 16)" || exit 0
     pct="${choice%%%}"
     [ -n "$pct" ] && apply_pct "$pct"
     ;;
   *)
-    echo "Usage: gta9p-brightness [get|set <5..100>|up|down|menu]" >&2
+    echo "Usage: gta9p-brightness [get|set <1..100>|up|down|menu]" >&2
     exit 1
     ;;
 esac
