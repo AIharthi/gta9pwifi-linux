@@ -42,7 +42,7 @@ case "$DISTRO" in
       waybar fuzzel swaybg sddm fonts-font-awesome fonts-dejavu-core \
       pipewire wireplumber pipewire-pulse alsa-utils \
       network-manager network-manager-gnome grim \
-      qrtr-tools pd-mapper tqftpserv rmtfs || true
+      qrtr-tools protection-domain-mapper tqftpserv rmtfs || true
     ;;
   arch)
     pacman -Syu --noconfirm --needed \
@@ -89,9 +89,11 @@ install -Dm755 "$REPO_DIR/desktop/bin/auratube-auth" /usr/local/bin/auratube-aut
 install -Dm644 "$REPO_DIR/desktop/auratube.svg" /usr/share/icons/hicolor/scalable/apps/auratube.svg
 install -Dm644 "$REPO_DIR/desktop/auratube.desktop" /usr/share/applications/auratube.desktop
 install -Dm644 "$REPO_DIR/desktop/udev/90-gta9p-backlight.rules" /etc/udev/rules.d/90-gta9p-backlight.rules
+install -Dm644 "$REPO_DIR/desktop/udev/92-gta9p-touchscreen.rules" /etc/udev/rules.d/92-gta9p-touchscreen.rules
 install -Dm644 "$REPO_DIR/desktop/polkit/50-gta9p-poweroff.rules" /etc/polkit-1/rules.d/50-gta9p-poweroff.rules
 mkdir -p /etc/modules-load.d
-echo "gta9p_dsi_bl" > /etc/modules-load.d/gta9p-backlight.conf
+rm -f /etc/modules-load.d/gta9p-backlight.conf
+printf "dispcc-sm6375\npanel_icnl9951r\nmsm\n" > /etc/modules-load.d/gta9p-display.conf
 install -Dm644 "$REPO_DIR/desktop/mango.desktop" /usr/local/share/wayland-sessions/mango.desktop
 
 if command -v cargo >/dev/null 2>&1 && [ -d "$REPO_DIR/apps/auratube" ]; then
