@@ -7,6 +7,7 @@
 #include <linux/backlight.h>
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
+#include <linux/io.h>
 #include <linux/module.h>
 #include <linux/of.h>
 
@@ -16,13 +17,66 @@
 #include <drm/drm_modes.h>
 #include <drm/drm_panel.h>
 
+#define DSI0_BASE_ADDR		0x05e94000
+#define DSI0_MAP_SIZE		0x200
+#define DSI0_REG_CTRL		0x004
+#define DSI0_REG_STATUS0	0x008
+#define DSI0_REG_FIFO_STATUS	0x00c
+#define DSI0_REG_RESET		0x118
+#define DSI0_REG_CLK_CTRL	0x11c
+#define DSI0_CLK_ENABLE_MASK	0x0000023f
+#define DSI0_STATUS_CMD_STUCK	0x00000003
+#define DSI0_FIFO_ERR_MASK	0x44440009
+
 struct icnl9951r {
 	struct drm_panel panel;
 	struct mipi_dsi_device *dsi;
 	struct drm_dsc_config dsc;
 	struct gpio_desc *reset_gpio;
+	void __iomem *dsi0_base;
 	bool prepared_by_bootloader;
+	bool enabled;
+	u16 brightness;
 };
+
+static void icnl9951r_sync_dsi0(struct icnl9951r *ctx)
+{
+	u32 ctrl, status0, fifo;
+
+	if (!ctx->dsi0_base)
+		return;
+
+	status0 = readl(ctx->dsi0_base + DSI0_REG_STATUS0);
+	fifo = readl(ctx->dsi0_base + DSI0_REG_FIFO_STATUS);
+	if (!(status0 & DSI0_STATUS_CMD_STUCK) && !(fifo & DSI0_FIFO_ERR_MASK))
+		return;
+
+	ctrl = readl(ctx->dsi0_base + DSI0_REG_CTRL);
+	writel(ctrl & ~BIT(0), ctx->dsi0_base + DSI0_REG_CTRL);
+	wmb();
+	msleep(5);
+
+	writel(DSI0_CLK_ENABLE_MASK, ctx->dsi0_base + DSI0_REG_CLK_CTRL);
+	wmb();
+	writel(1, ctx->dsi0_base + DSI0_REG_RESET);
+	wmb();
+	msleep(5);
+	writel(0, ctx->dsi0_base + DSI0_REG_RESET);
+	wmb();
+	msleep(5);
+
+	writel(readl(ctx->dsi0_base + DSI0_REG_FIFO_STATUS),
+	       ctx->dsi0_base + DSI0_REG_FIFO_STATUS);
+	writel(ctrl, ctx->dsi0_base + DSI0_REG_CTRL);
+	wmb();
+	msleep(20);
+
+	dev_info(&ctx->dsi->dev,
+		 "Reset wedged DSI0 (status=0x%08x fifo=0x%08x -> status=0x%08x fifo=0x%08x)\n",
+		 status0, fifo,
+		 readl(ctx->dsi0_base + DSI0_REG_STATUS0),
+		 readl(ctx->dsi0_base + DSI0_REG_FIFO_STATUS));
+}
 
 static inline struct icnl9951r *to_icnl9951r(struct drm_panel *panel)
 {
@@ -192,41 +246,92 @@ static int icnl9951r_get_modes(struct drm_panel *panel,
 	return 1;
 }
 
+static int icnl9951r_write_bl(struct icnl9951r *ctx, u16 brightness)
+{
+	struct mipi_dsi_device *dsi = ctx->dsi;
+	u8 payload[2] = { (brightness >> 8) & 0x0f, brightness & 0xff };
+	int ret;
+
+	icnl9951r_sync_dsi0(ctx);
+
+	dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
+	ret = mipi_dsi_dcs_write(dsi, 0x51, payload, sizeof(payload));
+	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
+	if (ret == -ETIMEDOUT) {
+		icnl9951r_sync_dsi0(ctx);
+		dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
+		ret = mipi_dsi_dcs_write(dsi, 0x51, payload, sizeof(payload));
+		dsi->mode_flags |= MIPI_DSI_MODE_LPM;
+	}
+
+	return ret < 0 ? ret : 0;
+}
+
+static int icnl9951r_enable(struct drm_panel *panel)
+{
+	struct icnl9951r *ctx = to_icnl9951r(panel);
+
+	msleep(30);
+	icnl9951r_sync_dsi0(ctx);
+	ctx->enabled = true;
+	if (ctx->brightness > 0)
+		icnl9951r_write_bl(ctx, ctx->brightness);
+
+	return 0;
+}
+
+static int icnl9951r_disable(struct drm_panel *panel)
+{
+	struct icnl9951r *ctx = to_icnl9951r(panel);
+
+	ctx->enabled = false;
+	return 0;
+}
+
 static const struct drm_panel_funcs icnl9951r_panel_funcs = {
 	.prepare = icnl9951r_prepare,
+	.enable = icnl9951r_enable,
+	.disable = icnl9951r_disable,
 	.unprepare = icnl9951r_unprepare,
 	.get_modes = icnl9951r_get_modes,
 };
 
 static int icnl9951r_bl_update_status(struct backlight_device *bl)
 {
-	struct mipi_dsi_device *dsi = bl_get_data(bl);
+	struct icnl9951r *ctx = bl_get_data(bl);
 	u16 brightness = backlight_get_brightness(bl);
-	u8 payload[2] = { (brightness >> 8) & 0x0f, brightness & 0xff };
-	int ret;
 
-	dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
-	ret = mipi_dsi_dcs_write(dsi, 0x51, payload, sizeof(payload));
-	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
+	ctx->brightness = brightness;
+	if (!ctx->enabled)
+		return 0;
 
-	return ret < 0 ? ret : 0;
+	return icnl9951r_write_bl(ctx, brightness);
+}
+
+static int icnl9951r_bl_get_brightness(struct backlight_device *bl)
+{
+	struct icnl9951r *ctx = bl_get_data(bl);
+
+	return ctx->brightness;
 }
 
 static const struct backlight_ops icnl9951r_bl_ops = {
 	.update_status = icnl9951r_bl_update_status,
+	.get_brightness = icnl9951r_bl_get_brightness,
 };
 
 static struct backlight_device *
-icnl9951r_create_backlight(struct mipi_dsi_device *dsi)
+icnl9951r_create_backlight(struct icnl9951r *ctx)
 {
-	struct device *dev = &dsi->dev;
+	struct device *dev = &ctx->dsi->dev;
 	const struct backlight_properties props = {
 		.type = BACKLIGHT_RAW,
 		.brightness = 2048,
 		.max_brightness = 4095,
 	};
 
-	return devm_backlight_device_register(dev, "gta9p-backlight", dev, dsi,
+	ctx->brightness = props.brightness;
+	return devm_backlight_device_register(dev, "gta9p-backlight", dev, ctx,
 					      &icnl9951r_bl_ops, &props);
 }
 
@@ -247,8 +352,13 @@ static int icnl9951r_probe(struct mipi_dsi_device *dsi)
 		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
 				     "Failed to get reset-gpios\n");
 
+	ctx->dsi0_base = devm_ioremap(dev, DSI0_BASE_ADDR, DSI0_MAP_SIZE);
+	if (!ctx->dsi0_base)
+		dev_warn(dev, "Failed to map DSI0 registers for FIFO recovery\n");
+
 	ctx->dsi = dsi;
 	ctx->prepared_by_bootloader = true;
+	ctx->enabled = false;
 	mipi_dsi_set_drvdata(dsi, ctx);
 
 	dsi->lanes = 4;
@@ -270,7 +380,7 @@ static int icnl9951r_probe(struct mipi_dsi_device *dsi)
 	dsi->dsc = &ctx->dsc;
 
 	ctx->panel.prepare_prev_first = true;
-	ctx->panel.backlight = icnl9951r_create_backlight(dsi);
+	ctx->panel.backlight = icnl9951r_create_backlight(ctx);
 	if (IS_ERR(ctx->panel.backlight))
 		return dev_err_probe(dev, PTR_ERR(ctx->panel.backlight),
 				     "Failed to create backlight\n");
