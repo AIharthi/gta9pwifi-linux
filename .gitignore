@@ -7,8 +7,13 @@ firmware/
 *.dtbo
 *.ko
 *.o
+*.mod
 *.mod.c
 *.cmd
+*.symvers
+Module.symvers
+modules.order
+.module-common.o
 *.pem
 *.tar.xz
 *.tar.gz

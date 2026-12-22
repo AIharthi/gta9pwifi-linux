@@ -55,6 +55,7 @@ if [ ! -d "$KSRC" ]; then
 fi
 
 cp "$REPO_DIR/dts/sm6375-samsung-gta9pwifi.dts" "$KSRC/arch/arm64/boot/dts/qcom/sm6375-samsung-gta9pwifi.dts"
+cp "$REPO_DIR/dts/sm6375-samsung-gta9pwifi-ft8203.dts" "$KSRC/arch/arm64/boot/dts/qcom/sm6375-samsung-gta9pwifi-ft8203.dts"
 cp "$REPO_DIR/dts/sm6375-samsung-gta9pwifi-empty.dtso" "$KSRC/arch/arm64/boot/dts/qcom/sm6375-samsung-gta9pwifi-empty.dtso"
 
 MAKE_ARGS=( -C "$KSRC" "O=$KBUILD" ARCH=arm64 "-j${JOBS}" )
@@ -69,23 +70,29 @@ make "${MAKE_ARGS[@]}" defconfig
 "$KSRC/scripts/kconfig/merge_config.sh" -m -O "$KBUILD" "$KBUILD/.config" "$REPO_DIR/kernel/config/gta9pwifi.config"
 make "${MAKE_ARGS[@]}" olddefconfig
 
-echo "Building Image, modules, and DTB (with DTC_FLAGS=-@)..."
-make "${MAKE_ARGS[@]}" DTC_FLAGS=-@ Image modules qcom/sm6375-samsung-gta9pwifi.dtb
+echo "Building Image, modules, and DTBs (ICNL9951R + FT8203, DTC_FLAGS=-@)..."
+make "${MAKE_ARGS[@]}" DTC_FLAGS=-@ Image modules \
+  qcom/sm6375-samsung-gta9pwifi.dtb \
+  qcom/sm6375-samsung-gta9pwifi-ft8203.dtb
 
 DTB_OUT="$KBUILD/arch/arm64/boot/dts/qcom/sm6375-samsung-gta9pwifi.dtb"
-if ! strings "$DTB_OUT" | grep -q "__symbols__"; then
-  echo "ERROR: Built DTB is missing __symbols__! Samsung ABL requires DTC_FLAGS=-@." >&2
-  exit 1
-fi
+DTB_FT8203_OUT="$KBUILD/arch/arm64/boot/dts/qcom/sm6375-samsung-gta9pwifi-ft8203.dtb"
+for dtb_file in "$DTB_OUT" "$DTB_FT8203_OUT"; do
+  if ! strings "$dtb_file" | grep -q "__symbols__"; then
+    echo "ERROR: Built DTB $dtb_file is missing __symbols__! Samsung ABL requires DTC_FLAGS=-@." >&2
+    exit 1
+  fi
+done
 
 cp "$KBUILD/arch/arm64/boot/Image" "$OUT_DIR/Image"
 cp "$DTB_OUT" "$OUT_DIR/sm6375-samsung-gta9pwifi.dtb"
+cp "$DTB_FT8203_OUT" "$OUT_DIR/sm6375-samsung-gta9pwifi-ft8203.dtb"
 
 echo "Installing in-tree modules to $OUT_DIR/modules..."
 make "${MAKE_ARGS[@]}" INSTALL_MOD_PATH="$OUT_DIR/modules" modules_install
 
-echo "Building out-of-tree drivers (chipone_tddi, fs1958, cw2217_battery, panel_icnl9951r, gta9p_dsi_bl)..."
-for drv in chipone_tddi fs1958 cw2217_battery panel_icnl9951r gta9p_dsi_bl; do
+echo "Building out-of-tree drivers (chipone_tddi, focaltech_ft8203, fs1958, cw2217_battery, panel_icnl9951r, panel_ft8203, gta9p_dsi_bl)..."
+for drv in chipone_tddi focaltech_ft8203 fs1958 cw2217_battery panel_icnl9951r panel_ft8203 gta9p_dsi_bl; do
   DRV_WORK="$WORK_DIR/oot-$drv"
   rm -rf "$DRV_WORK"
   cp -r "$REPO_DIR/kernel/drivers/$drv" "$DRV_WORK"
@@ -99,6 +106,7 @@ for drv in chipone_tddi fs1958 cw2217_battery panel_icnl9951r gta9p_dsi_bl; do
 done
 
 echo "Kernel build complete:"
-echo "  Image:   $OUT_DIR/Image"
-echo "  DTB:     $OUT_DIR/sm6375-samsung-gta9pwifi.dtb ($(stat -c '%s' "$OUT_DIR/sm6375-samsung-gta9pwifi.dtb") bytes)"
-echo "  Modules: $OUT_DIR/modules/lib/modules/"
+echo "  Image:          $OUT_DIR/Image"
+echo "  DTB (ICNL9951R): $OUT_DIR/sm6375-samsung-gta9pwifi.dtb ($(stat -c '%s' "$OUT_DIR/sm6375-samsung-gta9pwifi.dtb") bytes)"
+echo "  DTB (FT8203):    $OUT_DIR/sm6375-samsung-gta9pwifi-ft8203.dtb ($(stat -c '%s' "$OUT_DIR/sm6375-samsung-gta9pwifi-ft8203.dtb") bytes)"
+echo "  Modules:        $OUT_DIR/modules/lib/modules/"

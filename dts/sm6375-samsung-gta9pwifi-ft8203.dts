@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Samsung Galaxy Tab A9+ Wi-Fi (SM-X210 / SM-X210R) - FocalTech FT8203 TDDI variant
+ *
+ * Reuses the full SM6375 gta9pwifi base Device Tree and swaps only:
+ *   - SPI0 touchscreen@0: chipone-tddi -> focaltech,ft8203-spi (6 MHz, active-low reset)
+ *   - MDSS DSI0 panel@0:  chipone,icnl9951r-xinxian -> focaltech,ft8203-wt
+ *     (panel_ft8203 also inspects /chosen/bootargs to pick apf_boe or dsbj)
+ */
+
+#include "sm6375-samsung-gta9pwifi.dts"
+
+/ {
+	model = "Samsung Galaxy Tab A9+ Wi-Fi (SM-X210/SM-X210R, FT8203)";
+};
+
+&spi0 {
+	/delete-node/ touchscreen@0;
+
+	touchscreen@0 {
+		compatible = "focaltech,ft8203-spi", "focaltech,fts";
+		reg = <0>;
+		spi-max-frequency = <6000000>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <22 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&tlmm 21 GPIO_ACTIVE_LOW>;
+		focaltech,max-touch-number = <10>;
+		focaltech,display-coords = <0 0 1200 1920>;
+	};
+};
+
+&mdss_dsi0 {
+	panel@0 {
+		compatible = "focaltech,ft8203-wt";
+	};
+};
