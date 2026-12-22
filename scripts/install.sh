@@ -22,7 +22,7 @@ Options:
   --accept-disclaimer     Acknowledge DISCLAIMER.md without prompting
   --vendor <vendor.img>   Stock vendor.img for firmware extraction
   --modem  <NON-HLOS.bin> Stock modem image for firmware extraction
-  --panel <type>          Panel DTB variant: icnl9951r (default) or ft8203 (SM-X210R)
+  --panel <type>          Panel DTB variant: icnl9951r (default), ft8203, or hx83102j (SM-X210R)
   --header-version <v>    Android boot header version: 4 (default) or 3 (One UI 7)
   --root-label <label>    Root partition filesystem label (default: DEBIAN_ROOT)
   --flash                 Flash built boot images to tablet via TWRP ADB (with confirmation)

@@ -23,7 +23,7 @@ Usage: build-boot-images.sh [options]
 Options:
   --kernel-out <dir>     Directory containing Image & DTBs (default: ./out)
   --out <dir>            Output directory for boot images (default: ./out/boot-images)
-  --panel <type>         Panel DTB variant: icnl9951r or ft8203 (default: icnl9951r)
+  --panel <type>         Panel DTB variant: icnl9951r, ft8203, or hx83102j (default: icnl9951r)
   --dtb <path>           Explicit DTB path (overrides --panel)
   --root-label <lbl>     Root filesystem label for cmdline/initramfs (default: DEBIAN_ROOT)
   --busybox <path>       Path to static ARM64 (aarch64) busybox binary for initramfs
@@ -70,7 +70,8 @@ else
   case "$PANEL" in
     icnl9951r) DTB="$KERNEL_OUT/sm6375-samsung-gta9pwifi.dtb" ;;
     ft8203)    DTB="$KERNEL_OUT/sm6375-samsung-gta9pwifi-ft8203.dtb" ;;
-    *) echo "Unknown --panel: $PANEL (expected icnl9951r or ft8203)" >&2; exit 1 ;;
+    hx83102j)  DTB="$KERNEL_OUT/sm6375-samsung-gta9pwifi-hx83102j.dtb" ;;
+    *) echo "Unknown --panel: $PANEL (expected icnl9951r, ft8203, or hx83102j)" >&2; exit 1 ;;
   esac
 fi
 

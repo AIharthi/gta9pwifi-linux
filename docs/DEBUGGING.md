@@ -1,6 +1,6 @@
 # Debugging & Hardware Bring-Up Guide (`SM-X210` / `SM-X210R`)
 
-This guide helps diagnose display, DSC, touchscreen, audio, and Wi-Fi issues — especially on **SM-X210R** units with the **FocalTech FT8203 TDDI** panel and SPI touchscreen.
+This guide helps diagnose display, DSC, touchscreen, audio, and Wi-Fi issues — especially on **SM-X210R** units with either the **FocalTech FT8203 TDDI** or **Himax HX83102J TDDI** panel and SPI touchscreen.
 
 ---
 
@@ -18,7 +18,7 @@ It saves a single redacted report to `/tmp/gta9p-diag-YYYYMMDD-HHMMSS.txt` and p
 
 What it collects (and what it protects):
 - **Automatically redacted:** serial numbers, Wi-Fi/BT MAC addresses, and any `psk=`/`password=` strings.
-- **Included:** `/proc/cmdline` (`msm_drm.dsi_display0=`), kernel & loaded modules, DRM cards/modes/backlight, **safe read-only MMIO register dump** (`DSI0`, `DSI0_PHY`, `DPU_DSC_0`, `DPU_INTF_1`), `clk_summary`, `/proc/interrupts`, SPI devices & `focaltech_ft8203_spi` sysfs (`status`, `last_packet`, `reg_dump`), `/proc/bus/input/devices`, GPIO states, firmware file listing (names + sizes only), ALSA, battery, network link states, systemd service status, and filtered `dmesg`.
+- **Included:** `/proc/cmdline` (`msm_drm.dsi_display0=`), kernel & loaded modules, DRM cards/modes/backlight, **safe read-only MMIO register dump** (`DSI0`, `DSI0_PHY`, `DPU_DSC_0`, `DPU_INTF_1`), `clk_summary`, `/proc/interrupts`, SPI devices & `focaltech_ft8203_spi` / `himax_hx83102j_spi` sysfs (`status`, `last_packet`, `reg_dump`), `/proc/bus/input/devices`, GPIO states, firmware file listing (names + sizes only), ALSA, battery, network link states, systemd service status, and filtered `dmesg`.
 - **Safety guardrails:** Never reads write-only `DSI0` offsets `0x114`/`0x118` (SIGBUS), never reads `/sys/kernel/debug/regmap/5990000.clock-controller/registers`, and never touches Chipone `misc/diffdata` or `debug_spi`.
 
 ---
@@ -86,15 +86,72 @@ What it collects (and what it protects):
 
 ---
 
-## 3. Bootloader (`simpledrm`) vs Native (`msm_dpu`) Register Diff
+## 3. SM-X210R / Himax HX83102J Bring-Up Checklist
 
-If the FT8203 display shows a black screen, garbled colors, or FIFO overflows under native `msm_dpu`:
+1. **Check the panel string advertised by your bootloader:**
+   ```bash
+   grep -o 'msm_drm\.dsi_display0=[^ ]*' /proc/cmdline
+   ```
+   Supported HX83102J variants (auto-selected from `/chosen/bootargs` by `panel_hx83102j`):
+   - `starry_hx83102j_wt_dsi_vdo_90hz_mdt` (`himax,hx83102j-starry`)
+   - `starry_hx83102j_wt_dsi_vdo_90hz_mdt_agc` (`himax,hx83102j-starry-agc`)
+   - `lide_hx83102j_wt_dsi_vdo_90hz_hsd` (`himax,hx83102j-lide`)
+
+2. **Extract Himax touch firmware from your stock `vendor.img`:**
+   ```bash
+   ./scripts/extract-firmware.sh --vendor /path/to/vendor.img --modem /path/to/NON-HLOS.bin --out /path/to/rootfs/lib/firmware
+   ```
+   HX83102J is **zero-flash** — `himax_hx83102j_spi` downloads ISRAM/DSRAM firmware on every boot (using the 1 KiB binary descriptor table's `TP_CONFIG_TABLE` offset) from `/lib/firmware/qcom/sm6375/samsung/gta9pwifi/`:
+   - `himax_hx83102j_fw_starry.bin` (default / `starry`)
+   - `himax_hx83102j_fw_starry_agc.bin` (`starry_agc`)
+   - `himax_hx83102j_fw_lide.bin` (`lide`)
+
+   *(Proprietary firmware blobs are never committed to this repo.)*
+
+3. **Build & install with `--panel hx83102j`:**
+   ```bash
+   ./scripts/build-boot-images.sh --kernel-out ./out --out ./out/boot-images --panel hx83102j --busybox /path/to/busybox-aarch64
+   sudo ./scripts/install-desktop.sh --distro debian --de gnome --panel auto --user aurora
+   ```
+
+4. **Inspect `himax_hx83102j_spi` state via sysfs:**
+   ```bash
+   cat /sys/bus/spi/devices/spi0.0/status
+   cat /sys/bus/spi/devices/spi0.0/reg_dump
+   cat /sys/bus/spi/devices/spi0.0/last_packet
+   ```
+
+5. **Test with verbose logging, forced probe, or firmware reload:**
+   ```bash
+   sudo rmmod himax_hx83102j_spi
+   sudo modprobe himax_hx83102j_spi debug=1
+
+   # If IC ID detection (expected 0x831029) fails, stay bound for sysfs inspection:
+   sudo modprobe himax_hx83102j_spi force_probe=1 debug=2
+
+   # Re-download firmware without rebooting:
+   echo 1 | sudo tee /sys/bus/spi/devices/spi0.0/fw_reload
+   echo qcom/sm6375/samsung/gta9pwifi/himax_hx83102j_fw_lide.bin | sudo tee /sys/bus/spi/devices/spi0.0/fw_reload
+   ```
+
+6. **Panel module debug flags (`panel_hx83102j`):**
+   ```bash
+   echo 1 | sudo tee /sys/module/panel_hx83102j/parameters/debug
+   # On boot/reload, force hardware reset + full DCS init sequence:
+   panel_hx83102j.force_init=1
+   ```
+
+---
+
+## 4. Bootloader (`simpledrm`) vs Native (`msm_dpu`) Register Diff
+
+If the FT8203 or HX83102J display shows a black screen, garbled colors, or FIFO overflows under native `msm_dpu`:
 
 1. Boot with the working `simpledrm` `vendor_boot.img` and run:
    ```bash
    sudo gta9p-diag --output /tmp/diag-simpledrm.txt
    ```
-2. Boot with the native `msm_dpu` FT8203 `vendor_boot.img` and run:
+2. Boot with the native `msm_dpu` `vendor_boot.img` and run:
    ```bash
    sudo gta9p-diag --output /tmp/diag-msm.txt
    ```
@@ -108,7 +165,7 @@ Key registers that caught previous SM6375 DSC bugs:
 
 ---
 
-## 4. Extract Stock Device Tree Nodes (`SM-X210R` Differences)
+## 5. Extract Stock Device Tree Nodes (`SM-X210R` Differences)
 
 On your host PC (requires `dtc` / `device-tree-compiler`):
 
@@ -116,11 +173,11 @@ On your host PC (requires `dtc` / `device-tree-compiler`):
 ./scripts/gta9p-diag.sh --dump-stock-dt /path/to/stock-dtbo-or-vendor_boot.img --output /tmp/x210r-dt.txt
 ```
 
-This scans the image for FDT headers, decompiles them with `dtc`, and extracts `qcom,board-id`, `qcom,msm-id`, `mdss_dsi_*`, `Panel_ft8203*`, and `focaltech@` / `chipone_tddi@` nodes into a compact file you can attach to GitHub.
+This scans the image for FDT headers, decompiles them with `dtc`, and extracts `qcom,board-id`, `qcom,msm-id`, `mdss_dsi_*`, `Panel_ft8203*`, `Panel_hx83102j*`, and `focaltech@` / `chipone_tddi@` / `himax_ts@` nodes into a compact file you can attach to GitHub.
 
 ---
 
-## 5. USB-C SSH Recovery & `vendor_boot` Rollback
+## 6. USB-C SSH Recovery & `vendor_boot` Rollback
 
 Always keep a backup of a known-working `simpledrm` `vendor_boot.img` before testing a new panel DTB:
 
