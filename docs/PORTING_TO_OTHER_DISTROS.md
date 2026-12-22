@@ -11,12 +11,14 @@ Samsung's ABL bootloader boots `boot` + `init_boot` + `vendor_boot` (all Android
 1. **Kernel + DTB:**
    - Build Linux 7.3.8 (`arm64`) with `kernel/config/gta9pwifi.config`, `kernel/patches/*.patch`, and `dts/sm6375-samsung-gta9pwifi.dts`.
    - **CRITICAL:** Compile the DTB with `DTC_FLAGS=-@` (`__symbols__` must exist).
-   - Build the three out-of-tree modules against that kernel tree:
-     - `kernel/drivers/chipone_tddi` -> `chipone_tddi.ko`
+   - Build the out-of-tree modules against that kernel tree:
+     - `kernel/drivers/panel_icnl9951r` -> `panel_icnl9951r.ko` (or `panel_ft8203.ko` / `panel_hx83102j.ko` for SM-X210R)
+     - `kernel/drivers/chipone_tddi` -> `chipone_tddi.ko` (or `focaltech_ft8203_spi.ko` / `himax_hx83102j_spi.ko` for SM-X210R)
      - `kernel/drivers/fs1958` -> `snd-soc-fs1958.ko`
      - `kernel/drivers/cw2217_battery` -> `cw2217_battery.ko`
 2. **Boot Images:**
    - Use `./scripts/build-boot-images.sh --root-label <YOUR_ROOT_LABEL>` (or edit `root=LABEL=...` in `vendor_boot` cmdline).
+   - For SM-X210R variants, pass `--panel ft8203` or `--panel hx83102j`.
    - Your distro's rootfs partition on UFS (`sda*` or GPT `userdata`) must have that filesystem label (or use `root=PARTUUID=...`).
    - If you use your distro's own initramfs instead of `boot/initramfs-init`, ensure it includes `ufs_qcom`, `phy_qcom_qmp_ufs`, `ext4` (or your rootfs FS), and `simpledrm`.
 
@@ -26,8 +28,8 @@ Samsung's ABL bootloader boots `boot` + `init_boot` + `vendor_boot` (all Android
 
 Ensure your distro's `/lib/modules/<kver>/` (and `depmod -a`) includes and auto-loads:
 
-- **Display / GPU:** `msm`, `gpucc_sm6375`, `qcom_gmu` / `adreno`
-- **Touchscreen:** `chipone_tddi`
+- **Display / GPU:** `dispcc-sm6375`, `panel_icnl9951r` (or `panel_ft8203` / `panel_hx83102j`), `msm`, `gpucc_sm6375`, `qcom_gmu` / `adreno`
+- **Touchscreen:** `chipone_tddi` (or `focaltech_ft8203_spi` / `himax_hx83102j_spi`)
 - **Wi-Fi & Remoteproc:** `qcom_q6v5_pas`, `qrtr`, `qrtr_smd`, `ath10k_snoc`
 - **Audio:** `pinctrl_sm6115_lpass_lpi`, `q6core`, `q6afe`, `q6afe_dai`, `q6afe_clocks`, `q6adm`, `q6asm`, `q6asm_dai`, `q6routing`, `snd_soc_sm8250`, `snd_soc_fs1958`
 - **Battery:** `cw2217_battery`
@@ -48,6 +50,8 @@ Target layout inside `/lib/firmware/`:
   - `a615_zap.mdt`, `a615_zap.b00..b02`
   - `wlanmdsp.mbn`
   - `fs1958.fsm`
+  - `focaltech_ft8203_fw_*.bin` (SM-X210R FT8203 variants only)
+  - `himax_hx83102j_fw_*.bin` (SM-X210R Himax HX83102J variants only: `starry`, `starry_agc`, `lide`)
 - `/lib/firmware/ath10k/WCN3990/hw1.0/`
   - `board.bin`, `firmware-5.bin` (if present in linux-firmware)
 

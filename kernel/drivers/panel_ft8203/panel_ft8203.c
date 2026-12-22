@@ -1164,7 +1164,8 @@ static int ft8203_get_modes(struct drm_panel *panel,
 static int ft8203_write_bl(struct ft8203 *ctx, u16 brightness)
 {
 	struct mipi_dsi_device *dsi = ctx->dsi;
-	u8 payload[2] = { (brightness >> 8) & 0x0f, brightness & 0xff };
+	/* Stock dsi_panel.c: FT8203 splits 12-bit DBV as [11:4], [3:0] */
+	u8 payload[2] = { (brightness >> 4) & 0xff, brightness & 0x0f };
 	int ret;
 
 	if (debug)

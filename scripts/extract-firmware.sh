@@ -43,7 +43,7 @@ trap 'umount "$WORK/vendor" 2>/dev/null || true; umount "$WORK/modem" 2>/dev/nul
 
 echo "[1/2] Extracting vendor firmware (ADSP, ZAP, FS1958, WCN3990 board.bin)..."
 if command -v dump.erofs >/dev/null 2>&1; then
-  # Extract fs1958.fsm and FocalTech FT8203 firmware files via dump.erofs
+  # Extract fs1958.fsm, FocalTech FT8203, and Himax HX83102J firmware files via dump.erofs
   for f in /firmware/fs1958.fsm /etc/firmware/fs1958.fsm; do
     if dump.erofs --cat --path="$f" "$VENDOR_IMG" > "$GTA9P_FW/fs1958.fsm" 2>/dev/null && [ -s "$GTA9P_FW/fs1958.fsm" ]; then
       break
@@ -54,7 +54,7 @@ if command -v dump.erofs >/dev/null 2>&1; then
     if dump.erofs --ls --path="$path" "$VENDOR_IMG" >/dev/null 2>&1; then
       while read -r _ _ name; do
         case "$name" in
-          adsp.*|a615_zap.*|wlanmdsp.mbn|adspr.jsn|adsps.jsn|adspua.jsn|focaltech_ft8203_fw_*.bin)
+          adsp.*|a615_zap.*|wlanmdsp.mbn|adspr.jsn|adsps.jsn|adspua.jsn|focaltech_ft8203_fw_*.bin|himax_hx83102j_fw_*.bin)
             dump.erofs --cat --path="$path/$name" "$VENDOR_IMG" > "$GTA9P_FW/$name"
             ;;
           bdwlan*|board.bin)
@@ -67,7 +67,7 @@ if command -v dump.erofs >/dev/null 2>&1; then
 else
   mkdir -p "$WORK/vendor"
   mount -o ro,loop "$VENDOR_IMG" "$WORK/vendor"
-  find "$WORK/vendor" -type f \( -name "adsp.*" -o -name "a615_zap.*" -o -name "wlanmdsp.mbn" -o -name "fs1958.fsm" -o -name "adspr.jsn" -o -name "adsps.jsn" -o -name "adspua.jsn" -o -name "focaltech_ft8203_fw_*.bin" \) \
+  find "$WORK/vendor" -type f \( -name "adsp.*" -o -name "a615_zap.*" -o -name "wlanmdsp.mbn" -o -name "fs1958.fsm" -o -name "adspr.jsn" -o -name "adsps.jsn" -o -name "adspua.jsn" -o -name "focaltech_ft8203_fw_*.bin" -o -name "himax_hx83102j_fw_*.bin" \) \
     -exec cp -v {} "$GTA9P_FW/" \;
   find "$WORK/vendor" -type f \( -name "board.bin" -o -name "bdwlan.bin" \) -exec cp -v {} "$ATH_FW/board.bin" \;
   umount "$WORK/vendor"

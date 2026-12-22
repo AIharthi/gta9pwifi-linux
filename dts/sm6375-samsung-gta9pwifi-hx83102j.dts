@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Samsung Galaxy Tab A9+ Wi-Fi (SM-X210 / SM-X210R) - Himax HX83102J TDDI variant
+ *
+ * Reuses the full SM6375 gta9pwifi base Device Tree and swaps only:
+ *   - SPI0 touchscreen@0: chipone-tddi -> himax,hx83102j-spi (10 MHz, SPI_MODE_3, active-low reset)
+ *   - MDSS DSI0 panel@0:  chipone,icnl9951r-xinxian -> himax,hx83102j-starry
+ *     (panel_hx83102j also inspects /chosen/bootargs to pick starry_agc or lide)
+ */
+
+#include "sm6375-samsung-gta9pwifi.dts"
+
+/ {
+	model = "Samsung Galaxy Tab A9+ Wi-Fi (SM-X210/SM-X210R, HX83102J)";
+};
+
+&spi0 {
+	/delete-node/ touchscreen@0;
+
+	touchscreen@0 {
+		compatible = "himax,hx83102j-spi", "himax,hxcommon";
+		reg = <0>;
+		spi-max-frequency = <10000000>;
+		spi-cpol;
+		spi-cpha;
+		interrupt-parent = <&tlmm>;
+		interrupts = <22 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&tlmm 21 GPIO_ACTIVE_LOW>;
+		himax,panel-coords = <0 1200 0 1920>;
+		himax,display-coords = <0 1200 0 1920>;
+	};
+};
+
+&mdss_dsi0 {
+	panel@0 {
+		compatible = "himax,hx83102j-starry";
+	};
+};

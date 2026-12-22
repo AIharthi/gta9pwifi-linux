@@ -32,7 +32,7 @@ Options:
                           xfce    - XFCE4 + LightDM + Onboard
                           mango   - Custom patched MangoWC 0.19.15 + Waybar + Fuzzel + wvkbd (default)
                           none    - Hardware base & gta9p-diag only (bring your own DE/WM)
-  --panel <type>        Display/touch module set: auto | icnl9951r | ft8203 (default: auto)
+  --panel <type>        Display/touch module set: auto | icnl9951r | ft8203 | hx83102j (default: auto)
   --autologin           Enable display manager autologin for --user (default: on for mango, off otherwise)
   --no-autologin        Disable display manager autologin
   --with-auratube       Build and install AuraTube (Rust + GTK4 + libmpv)
@@ -67,15 +67,17 @@ case "$DISTRO" in
 esac
 
 if [ "$PANEL" = "auto" ]; then
-  if [ -r /proc/cmdline ] && grep -qi "ft8203" /proc/cmdline; then
+  if [ -r /proc/cmdline ] && grep -qi "hx83102" /proc/cmdline; then
+    PANEL="hx83102j"
+  elif [ -r /proc/cmdline ] && grep -qi "ft8203" /proc/cmdline; then
     PANEL="ft8203"
   else
     PANEL="icnl9951r"
   fi
 fi
 case "$PANEL" in
-  icnl9951r|ft8203) ;;
-  *) echo "Unsupported --panel: $PANEL (expected auto|icnl9951r|ft8203)" >&2; exit 1 ;;
+  icnl9951r|ft8203|hx83102j) ;;
+  *) echo "Unsupported --panel: $PANEL (expected auto|icnl9951r|ft8203|hx83102j)" >&2; exit 1 ;;
 esac
 
 if [ -z "$AUTOLOGIN" ]; then
@@ -146,7 +148,9 @@ install_base_hardware() {
 
   mkdir -p /etc/modules-load.d
   rm -f /etc/modules-load.d/gta9p-backlight.conf
-  if [ "$PANEL" = "ft8203" ]; then
+  if [ "$PANEL" = "hx83102j" ]; then
+    printf "dispcc-sm6375\npanel_hx83102j\nmsm\nhimax_hx83102j_spi\n" > /etc/modules-load.d/gta9p-display.conf
+  elif [ "$PANEL" = "ft8203" ]; then
     printf "dispcc-sm6375\npanel_ft8203\nmsm\nfocaltech_ft8203_spi\n" > /etc/modules-load.d/gta9p-display.conf
   else
     printf "dispcc-sm6375\npanel_icnl9951r\nmsm\nchipone_tddi\n" > /etc/modules-load.d/gta9p-display.conf

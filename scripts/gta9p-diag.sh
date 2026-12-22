@@ -135,7 +135,7 @@ data = open(img_path, "rb").read()
 magic = b"\xd0\x0d\xfe\xed"
 
 INTERESTING = re.compile(
-    r"(qcom,board-id|qcom,msm-id|mdss_dsi_|Panel_ft8203|Panel_icnl9951|"
+    r"(qcom,board-id|qcom,msm-id|mdss_dsi_|Panel_ft8203|Panel_icnl9951|Panel_hx83102j|"
     r"focaltech|chipone|himax|jadard|qupv3_se0_spi|qcom,mdss-dsi-panel-name|"
     r"qcom,mdss-dsi-panel-width|qcom,mdss-dsi-panel-height|qcom,mdss-dsi-h-|"
     r"qcom,mdss-dsi-v-|qcom,mdss-dsi-panel-framerate|qcom,mdss-dsi-reset-sequence|"
@@ -172,7 +172,7 @@ while True:
                 in_touch_node = False
                 brace_depth = 0
                 for i, line in enumerate(lines):
-                    if re.search(r"(focaltech@|chipone_tddi@|himax@|jadard@|Panel_ft8203)", line, re.I):
+                    if re.search(r"(focaltech@|chipone_tddi@|himax@|himax_ts@|jadard@|Panel_ft8203|Panel_hx83102j)", line, re.I):
                         for j in range(i, min(len(lines), i + 28)):
                             keep.add(j)
                     if INTERESTING.search(line):
@@ -233,8 +233,8 @@ DETECTED_PANEL="$(echo "$CMDLINE" | grep -oE 'msm_drm\.dsi_display0=[^[:space:]]
   echo "cmdline=$CMDLINE"
 
   section "MODULES"
-  lsmod 2>/dev/null | grep -E '^(Module|msm|dispcc|gpucc|panel_|chipone|focaltech|fs1958|cw2217|ath10k|gta9p)' || true
-  for m in panel_icnl9951r panel_ft8203 focaltech_ft8203_spi chipone_tddi; do
+  lsmod 2>/dev/null | grep -E '^(Module|msm|dispcc|gpucc|panel_|chipone|focaltech|himax|fs1958|cw2217|ath10k|gta9p)' || true
+  for m in panel_icnl9951r panel_ft8203 panel_hx83102j focaltech_ft8203_spi himax_hx83102j_spi chipone_tddi; do
     if command -v modinfo >/dev/null 2>&1; then
       echo "--- modinfo $m ---"
       modinfo -F filename -F version -F parm "$m" 2>/dev/null || echo "(not installed)"
@@ -331,7 +331,7 @@ PY
   fi
 
   section "INTERRUPTS_FILTERED"
-  grep -E '(CPU|mdss|dsi|spi|fts|focaltech|chipone|gpio|ufshc|gpu)' /proc/interrupts 2>/dev/null || true
+  grep -E '(CPU|mdss|dsi|spi|fts|focaltech|himax|hx83102|chipone|gpio|ufshc|gpu)' /proc/interrupts 2>/dev/null || true
 
   section "SPI_AND_TOUCH"
   for dev in /sys/bus/spi/devices/*; do
@@ -340,7 +340,7 @@ PY
     modalias="$(cat "$dev/modalias" 2>/dev/null || echo ?)"
     drv="$(basename "$(readlink -f "$dev/driver" 2>/dev/null)" 2>/dev/null || echo none)"
     echo "spi=$name driver=$drv modalias=$modalias"
-    # Safe focaltech_ft8203_spi sysfs nodes ONLY (never touch chipone misc/diffdata or debug_spi)
+    # Safe focaltech_ft8203_spi / himax_hx83102j_spi sysfs nodes ONLY (never touch chipone misc/diffdata or debug_spi)
     for attr in status last_packet reg_dump; do
       if [ -r "$dev/$attr" ]; then
         echo "--- $name/$attr ---"
@@ -353,7 +353,7 @@ PY
 
   section "GPIOS_FILTERED"
   if [ -r /sys/kernel/debug/gpio ]; then
-    grep -E '(gpiochip|gpio-21|gpio-22|gpio-43|gpio-69|gpio-94|pmr735a|reset|irq|fts|focaltech|chipone|fs1958)' /sys/kernel/debug/gpio 2>/dev/null || true
+    grep -E '(gpiochip|gpio-21|gpio-22|gpio-43|gpio-69|gpio-94|pmr735a|reset|irq|fts|focaltech|himax|chipone|fs1958)' /sys/kernel/debug/gpio 2>/dev/null || true
   else
     echo "(debugfs gpio not mounted/readable)"
   fi
@@ -381,7 +381,7 @@ PY
   done
 
   section "DMESG_FILTERED"
-  dmesg 2>/dev/null | grep -iE '(msm|dpu|dsi|dsc|dispcc|panel|icnl|ft8203|focaltech|chipone|spi|touch|backlight|fs1958|cw2217|ath10k|remoteproc|qcom|error|fail|timeout)' | tail -n 200 || true
+  dmesg 2>/dev/null | grep -iE '(msm|dpu|dsi|dsc|dispcc|panel|icnl|ft8203|focaltech|hx83102|himax|chipone|spi|touch|backlight|fs1958|cw2217|ath10k|remoteproc|qcom|error|fail|timeout)' | tail -n 200 || true
 } 2>&1 | redact_stream > "$OUT_PATH"
 
 echo "Diagnostic report written to: $OUT_PATH"
